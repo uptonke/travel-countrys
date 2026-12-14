@@ -178,7 +178,9 @@
         }).addTo(regionLayerGroup);
 
         if (!loc.syntheticReturn) {
-            marker.bindTooltip(formatPlaceName(loc.region), {
+            const tooltip = document.createElement('span');
+            tooltip.textContent = formatPlaceName(loc.region);
+            marker.bindTooltip(tooltip, {
                 permanent: false,
                 direction: 'top',
                 offset: [0, -6],
@@ -375,11 +377,5 @@
         }
     }
 
-    // Replace the legacy listener by cloning the button, then attach v3 playback.
-    const oldButton = document.getElementById('btn-timeline');
-    if (oldButton) {
-        const upgradedButton = oldButton.cloneNode(true);
-        oldButton.replaceWith(upgradedButton);
-        upgradedButton.addEventListener('click', playTimelineV3);
-    }
+    document.getElementById('btn-timeline')?.addEventListener('click', playTimelineV3);
 })();

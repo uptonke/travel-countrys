@@ -11,13 +11,18 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="https://unpkg.com/leaflet.heat/dist/leaflet-heat.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6/turf.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script defer src="https://unpkg.com/leaflet.heat/dist/leaflet-heat.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/@turf/turf@6/turf.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script defer src="travel-data.js"></script>
+    <script defer src="app-core-travel-db.js?v=2"></script>
+    <script defer src="app-overrides-v2.js?v=2"></script>
+    <script defer src="basemap-v2.js"></script>
+    <script defer src="timeline-v3.js?v=2"></script>
 
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
     <div id="login-overlay" style="display: none;">
@@ -152,14 +157,17 @@
                     <form id="tracker-form" autocomplete="off">
                         <div class="input-group">
                             <div class="field-wrap">
-                                <div class="field-label">城市 / 地點</div>
-                                <input type="text" id="input-region" placeholder="先輸入城市英文，例如 Tokyo" required>
+                                <label class="field-label" for="input-region">城市 / 地點</label>
+                                <div class="place-search">
+                                    <input type="text" id="input-region" placeholder="例如 Tokyo" maxlength="120" required>
+                                    <button type="button" id="btn-search-place" class="sheet-secondary-btn" aria-controls="autocomplete-list">搜尋</button>
+                                </div>
                                 <div id="autocomplete-list" class="autocomplete-items"></div>
                             </div>
 
                             <div>
                                 <div class="field-label">國家</div>
-                                <input type="text" id="input-country" placeholder="可自動帶入，也可手填縮小搜尋">
+                                <input type="text" id="input-country" placeholder="可手填縮小搜尋範圍" maxlength="120">
                             </div>
 
                             <div class="date-row">
@@ -401,6 +409,5 @@
         </div>
     </div>
 
-    <script src="script.js"></script>
 </body>
 </html>
