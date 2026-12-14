@@ -1,50 +1,51 @@
-name: Supabase Daily Backup
+name: Encrypted Travel DB backup
 
 on:
   schedule:
-    - cron: '0 18 * * *' # 每天 UTC 時間 18:00 (台灣半夜 2:00) 執行
-  workflow_dispatch: # 允許手動點擊觸發
-
-# 主動升級底層環境至 Node.js 24，消除官方警告
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+    - cron: '0 18 * * *'
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   backup:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
         with:
-          python-version: '3.10'
-          cache: 'pip' # 加入依賴快取，優化執行效率
-
-      - name: Install dependencies
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install backup dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install supabase
-
-      - name: Run Backup Script
+          python -m pip install requests
+          sudo apt-get update
+          sudo apt-get install -y age
+      - name: Read and encrypt backup
+        shell: bash
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
-        run: python backup.py
-
-      - name: Commit and Push
+          TRAVEL_BACKUP_EMAIL: ${{ secrets.TRAVEL_BACKUP_EMAIL }}
+          TRAVEL_BACKUP_PASSWORD: ${{ secrets.TRAVEL_BACKUP_PASSWORD }}
+          AGE_RECIPIENT: ${{ secrets.TRAVEL_BACKUP_AGE_RECIPIENT }}
         run: |
-          git config --global user.name 'github-actions[bot]'
-          git config --global user.email 'github-actions[bot]@users.noreply.github.com'
-          git add backups/
-          
-          # 轉換為台北時間產生 Commit 訊息，確保資料時間戳記精準
-          COMMIT_DATE=$(TZ='Asia/Taipei' date +'%Y-%m-%d %H:%M')
-          
-          # 使用 echo 取代 exit 0，讓日誌更乾淨
-          git commit -m "Auto-backup: 戰略日誌備份 $COMMIT_DATE" || echo "今日無新資料變更，跳過 Commit"
-          git push
+          set -euo pipefail
+          umask 077
+          : "${TRAVEL_BACKUP_EMAIL:?Missing backup email}"
+          : "${TRAVEL_BACKUP_PASSWORD:?Missing backup password}"
+          : "${AGE_RECIPIENT:?Missing age recipient}"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          export TRAVEL_BACKUP_OUTPUT="$tmp/backup.json"
+          python backup.py
+          mkdir -p "$RUNNER_TEMP/travel-encrypted"
+          age -r "$AGE_RECIPIENT" -o "$RUNNER_TEMP/travel-encrypted/travel_logs.json.age" "$TRAVEL_BACKUP_OUTPUT"
+          test -s "$RUNNER_TEMP/travel-encrypted/travel_logs.json.age"
+      - name: Upload encrypted backup only
+        uses: actions/upload-artifact@v4
+        with:
+          name: travel_logs-encrypted-${{ github.run_id }}
+          path: ${{ runner.temp }}/travel-encrypted/travel_logs.json.age
+          if-no-files-found: error
+          retention-days: 30
