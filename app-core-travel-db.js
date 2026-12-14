@@ -11,75 +11,94 @@ const supabaseClient = supabase.createClient(supabaseUrl, supabaseKey);
 const EARTH_LAND_AREA_KM2 = 148940000;
 let currentMode = 'country';
 let worldGeoJSON = null;
-let countryAreaCache = {};
+const countryAreaCache = new WeakMap();
 let locations = [];
 let editingId = null;
+let loadingTravelLogs = false;
 
 const REMOTE_API_BASE = 'https://travel-command-api.onrender.com';
-const LOCAL_API_CANDIDATES = ['http://127.0.0.1:8000', 'http://localhost:8000'];
+const WORLD_BOUNDARIES_URL = 'https://raw.githubusercontent.com/datasets/geo-boundaries-world-110m/master/countries.geojson';
 
-function getSameOriginApiBase() {
-    if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
-        return window.location.origin;
+function getApiBase() {
+    if (window.TRAVEL_API_BASE) return new URL(window.TRAVEL_API_BASE).origin;
+    const { hostname, protocol, port, origin } = window.location;
+    if (protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(hostname)) {
+        return port === '8000' ? origin : `http://${hostname}:8000`;
     }
-    return null;
+    return REMOTE_API_BASE;
 }
 
-function getApiBaseCandidates() {
-    const candidates = [];
-    const sameOrigin = getSameOriginApiBase();
-    if (sameOrigin) candidates.push(sameOrigin);
-    LOCAL_API_CANDIDATES.forEach(url => { if (!candidates.includes(url)) candidates.push(url); });
-    if (!candidates.includes(REMOTE_API_BASE)) candidates.push(REMOTE_API_BASE);
-    return candidates;
-}
-
-async function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
+async function fetchJSON(url, { signal, ...options } = {}, timeoutMs = 12000) {
     const controller = new AbortController();
+    const abort = () => controller.abort(signal.reason);
+    if (signal?.aborted) abort();
+    else signal?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-        return await fetch(url, { ...options, signal: controller.signal });
+        const response = await fetch(url, { ...options, signal: controller.signal });
+        if (!response.ok) {
+            const error = new Error(`HTTP ${response.status}`);
+            error.status = response.status;
+            throw error;
+        }
+        return await response.json();
     } finally {
         clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
     }
 }
 
-async function apiFetch(path, options = {}, { timeoutMs = 12000, expectJson = true } = {}) {
-    let lastError = null;
-    for (const base of getApiBaseCandidates()) {
-        try {
-            const response = await fetchWithTimeout(`${base}${path}`, options, timeoutMs);
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            return expectJson ? await response.json() : response;
-        } catch (error) {
-            lastError = error;
-            console.warn(`API request failed via ${base}${path}:`, error);
-        }
+function apiFetch(path, options = {}, { timeoutMs = 12000 } = {}) {
+    return fetchJSON(`${getApiBase()}${path}`, options, timeoutMs);
+}
+
+async function readTravelLogs() {
+    const logs = [];
+    let count = null;
+    let lastId = null;
+    while (true) {
+        const firstPage = lastId === null;
+        let query = supabaseClient.from('travel_logs')
+            .select(TRAVEL_LOG_COLUMNS, firstPage ? { count: 'exact' } : undefined)
+            .order('id', { ascending: true })
+            .limit(500);
+        if (!firstPage) query = query.gt('id', lastId);
+        const { data, error, count: total } = await query;
+        if (error) throw error;
+        if (!data?.length) return logs;
+        logs.push(...data.map(readTravelRow));
+        if (firstPage) count = total;
+        if (count != null && logs.length >= count) return logs;
+        lastId = data[data.length - 1].id;
     }
-    throw lastError || new Error('API unavailable');
+}
+
+async function loadWorldBoundaries() {
+    if (worldGeoJSON) return;
+    try {
+        const boundaries = await fetchJSON(WORLD_BOUNDARIES_URL);
+        if (!Array.isArray(boundaries?.features)) throw new Error('Invalid country boundaries');
+        worldGeoJSON = boundaries;
+        renderMapCountries(getFilteredLocations(), { drawLayer: currentMode === 'country' });
+    } catch (error) {
+        console.warn('世界地圖載入失敗:', error);
+    }
 }
 
 async function initApp() {
-    // 1. 從 Supabase 撈取歷史戰報
-    const { data, error } = await supabaseClient.from('travel_logs').select('*');
-    if (error) { 
-        console.error("Supabase 讀取失敗:", error); 
-    } else if (data) {
-        locations = data.map(d => ({
-            id: d.id, dateStart: d.date_start, dateEnd: d.date_end, dateRange: d.date_range,
-            country: d.country, region: d.region, ranking: d.ranking,
-            lat: d.lat, lng: d.lng, geojson: d.geojson
-        }));
-    }
-
-    // 2. 載入世界地圖 GeoJSON (這是固定資源，不帶參數)
+    if (loadingTravelLogs) return;
+    loadingTravelLogs = true;
+    const boundaries = loadWorldBoundaries();
     try {
-        const res = await fetch('https://raw.githubusercontent.com/datasets/geo-boundaries-world-110m/master/countries.geojson');
-        worldGeoJSON = await res.json();
-        renderAll(); // 渲染地圖與 UI
-    } catch(e) { 
-        console.error("世界地圖載入失敗:", e); 
+        locations = await readTravelLogs();
+        renderAll();
+    } catch (error) {
+        console.error('Supabase 讀取失敗:', error);
+        showToast('旅遊紀錄讀取失敗，請重新整理後再試。', 'error', 3600);
+    } finally {
+        loadingTravelLogs = false;
     }
+    await boundaries;
 }
 // ==========================================
 // 3. 輔助函數
@@ -123,7 +142,11 @@ const flagCodeMap = {
     "canada":"ca","mexico":"mx","brazil":"br","argentina":"ar","peru":"pe","chile":"cl","new zealand":"nz",
     "fiji":"fj","egypt":"eg","south africa":"za","morocco":"ma","kenya":"ke","nigeria":"ng","colombia":"co"
 };
-function standardizeCountry(input) { return countryAliasMap[(input||'').trim().toLowerCase()] || (input||'').trim(); }
+function standardizeCountry(input) {
+    const text = textValue(input);
+    const key = text.toLowerCase();
+    return Object.hasOwn(countryAliasMap, key) ? countryAliasMap[key] : text;
+}
 function formatPlaceName(text) {
     const raw = (text || '').trim();
     if (!raw) return '';
@@ -154,28 +177,28 @@ function formatPlaceName(text) {
         'tianjin': 'Tianjin'
     };
 
-    if (specialMap[lower]) return specialMap[lower];
+    if (Object.hasOwn(specialMap, lower)) return specialMap[lower];
 
     return lower.replace(/\b\w/g, c => c.toUpperCase());
 }
 function buildRegionPopup(loc, days) {
-    return `<strong>${getFlag(loc.country)} ${formatPlaceName(loc.region)}</strong><br>${formatPlaceName(loc.country)}<br>${UI_TEXT.popup.vibeRank}: No.${loc.ranking}<br>${UI_TEXT.popup.stayDays}: ${days} 天`;
+    return `<strong>${getFlag(loc.country)} ${escapeHTML(formatPlaceName(loc.region))}</strong><br>${escapeHTML(formatPlaceName(loc.country))}<br>${UI_TEXT.popup.vibeRank}: No.${escapeHTML(loc.ranking)}<br>${UI_TEXT.popup.stayDays}: ${days} 天`;
 }
 
 function buildTimelinePopup(loc) {
-    return `<strong>${getFlag(loc.country)} ${formatPlaceName(loc.region)}</strong><br>${formatPlaceName(loc.country)}<br>${UI_TEXT.popup.date} ${loc.dateRange || loc.dateStart}`;
+    return `<strong>${getFlag(loc.country)} ${escapeHTML(formatPlaceName(loc.region))}</strong><br>${escapeHTML(formatPlaceName(loc.country))}<br>${UI_TEXT.popup.date} ${escapeHTML(buildDateRangeLabel(loc))}`;
 }
 
 function buildLogItemHTML(loc, days) {
     return `
         <div class="log-item-main">
             <div class="log-item-info">
-                <div class="log-item-place">${getFlag(loc.country)} ${formatPlaceName(loc.region)}</div>
-                <div class="log-item-meta">${formatPlaceName(loc.country)} · ${days} 天</div>
-                <div class="log-date">${UI_TEXT.popup.date} ${loc.dateRange || UI_TEXT.log.noRecord}</div>
+                <div class="log-item-place">${getFlag(loc.country)} ${escapeHTML(formatPlaceName(loc.region))}</div>
+                <div class="log-item-meta">${escapeHTML(formatPlaceName(loc.country))} · ${days} 天</div>
+                <div class="log-date">${UI_TEXT.popup.date} ${escapeHTML(loc.dateRange || UI_TEXT.log.noRecord)}</div>
             </div>
             <div class="log-item-side">
-                <span class="log-rank-pill">#${loc.ranking}</span>
+                <span class="log-rank-pill">#${escapeHTML(loc.ranking)}</span>
                 <span class="log-chevron">›</span>
             </div>
         </div>
@@ -239,9 +262,7 @@ const UI_TEXT = {
 };
 function formatDisplayDate(dateStr) {
     if (!dateStr) return '未紀錄';
-    const date = new Date(dateStr);
-    if (Number.isNaN(date.getTime())) return dateStr;
-    return `${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`;
+    return dateOnly(dateStr).replaceAll('-', '/') || dateStr;
 }
 
 function buildDateRangeLabel(loc) {
@@ -257,9 +278,9 @@ function buildSummaryCardHTML(countryName, stat, cityCnt) {
     const avgRank = (stat.totalRank / stat.visits).toFixed(1);
 
     return `
-        <article class="summary-card" data-open-country-detail="${countryName}" tabindex="0" role="button" aria-label="查看 ${formatPlaceName(countryName)} 詳情">
+        <article class="summary-card" data-open-country-detail="${escapeHTML(countryName)}" tabindex="0" role="button" aria-label="查看 ${escapeHTML(formatPlaceName(countryName))} 詳情">
             <div class="summary-card-top">
-                <div class="summary-card-name">${getFlag(countryName)} ${formatPlaceName(countryName)}</div>
+                <div class="summary-card-name">${getFlag(countryName)} ${escapeHTML(formatPlaceName(countryName))}</div>
                 <div class="summary-card-pill">${stat.totalDays} 天</div>
             </div>
             <div class="summary-card-meta">${cityCnt} ${UI_TEXT.summary.cityCountSuffix} · ${UI_TEXT.summary.avgRank} ${avgRank}</div>
@@ -272,10 +293,10 @@ function buildCountrySummaryHeroHTML(countryName, stat, cityCount, totalDaysAll)
     const share = totalDaysAll > 0 ? ((stat.totalDays / totalDaysAll) * 100).toFixed(0) : '0';
 
     return `
-        <article class="country-hero-card" data-open-country-detail="${countryName}" tabindex="0" role="button" aria-label="查看 ${formatPlaceName(countryName)} 國家摘要">
+        <article class="country-hero-card" data-open-country-detail="${escapeHTML(countryName)}" tabindex="0" role="button" aria-label="查看 ${escapeHTML(formatPlaceName(countryName))} 國家摘要">
             <div class="country-hero-copy">
                 <div class="country-hero-kicker">Primary Destination</div>
-                <div class="country-hero-name">${getFlag(countryName)} ${formatPlaceName(countryName)}</div>
+                <div class="country-hero-name">${getFlag(countryName)} ${escapeHTML(formatPlaceName(countryName))}</div>
                 <div class="country-hero-meta">${cityCount} ${UI_TEXT.summary.cityCountSuffix} · 平均排名 ${avgRank}</div>
             </div>
             <div class="country-hero-stats">
@@ -302,14 +323,14 @@ function getCountryLocations(countryName) {
 }
 
 function focusMapOnLocation(loc) {
-    if (!loc || !loc.lat || !loc.lng) return;
+    if (!hasCoordinates(loc)) return;
     switchMode('region');
     mapMain.addLayer(regionLayerGroup);
     mapMain.flyTo([loc.lat, loc.lng], 6, { duration: 1.1 });
 }
 
 function focusMapOnCountry(countryName) {
-    const matching = getCountryLocations(countryName).filter(loc => loc.lat && loc.lng);
+    const matching = getCountryLocations(countryName).filter(hasCoordinates);
     if (!matching.length) return;
 
     switchMode('region');
@@ -334,10 +355,10 @@ function buildLogDetailHTML(loc) {
             <div class="detail-hero-topline">
                 <div>
                     <div class="detail-hero-kicker">Travel Record</div>
-                    <div class="detail-hero-title">${getFlag(loc.country)} ${formatPlaceName(loc.region)}</div>
-                    <div class="detail-hero-subtitle">${formatPlaceName(loc.country)} · ${buildDateRangeLabel(loc)}</div>
+                    <div class="detail-hero-title">${getFlag(loc.country)} ${escapeHTML(formatPlaceName(loc.region))}</div>
+                    <div class="detail-hero-subtitle">${escapeHTML(formatPlaceName(loc.country))} · ${escapeHTML(buildDateRangeLabel(loc))}</div>
                 </div>
-                <div class="detail-rank-badge">Vibe #${loc.ranking || '—'}</div>
+                <div class="detail-rank-badge">Vibe #${escapeHTML(loc.ranking || '—')}</div>
             </div>
             <div class="detail-chip-row">
                 <span class="detail-chip">停留 ${days} 天</span>
@@ -357,9 +378,9 @@ function buildLogDetailHTML(loc) {
                 <div class="detail-section-note">Maps 式快速摘要</div>
             </div>
             <div class="detail-meta-list">
-                <div class="detail-meta-row"><span class="detail-meta-label">日期</span><span class="detail-meta-value">${buildDateRangeLabel(loc)}</span></div>
-                <div class="detail-meta-row"><span class="detail-meta-label">國家 / 城市</span><span class="detail-meta-value">${formatPlaceName(loc.country)} · ${formatPlaceName(loc.region)}</span></div>
-                <div class="detail-meta-row"><span class="detail-meta-label">座標</span><span class="detail-meta-value">${loc.lat ? Number(loc.lat).toFixed(4) : '—'}, ${loc.lng ? Number(loc.lng).toFixed(4) : '—'}</span></div>
+                <div class="detail-meta-row"><span class="detail-meta-label">日期</span><span class="detail-meta-value">${escapeHTML(buildDateRangeLabel(loc))}</span></div>
+                <div class="detail-meta-row"><span class="detail-meta-label">國家 / 城市</span><span class="detail-meta-value">${escapeHTML(formatPlaceName(loc.country))} · ${escapeHTML(formatPlaceName(loc.region))}</span></div>
+                <div class="detail-meta-row"><span class="detail-meta-label">座標</span><span class="detail-meta-value">${loc.lat?.toFixed(4) ?? '—'}, ${loc.lng?.toFixed(4) ?? '—'}</span></div>
                 <div class="detail-meta-row"><span class="detail-meta-label">資料型態</span><span class="detail-meta-value">${hasBoundary ? 'Region polygon / MultiPolygon' : 'Marker point only'}</span></div>
             </div>
         </section>
@@ -408,13 +429,13 @@ function buildCountryDetailHTML(countryName) {
         return `
             <button type="button" class="drawer-trip-row" data-detail-action="open-log" data-id="${loc.id}">
                 <div class="drawer-trip-main">
-                    <div class="drawer-trip-place">${formatPlaceName(loc.region)}</div>
-                    <div class="drawer-trip-date">${buildDateRangeLabel(loc)}</div>
-                    <div class="drawer-trip-meta">停留 ${days} 天 · 排名 #${loc.ranking || '—'}</div>
+                    <div class="drawer-trip-place">${escapeHTML(formatPlaceName(loc.region))}</div>
+                    <div class="drawer-trip-date">${escapeHTML(buildDateRangeLabel(loc))}</div>
+                    <div class="drawer-trip-meta">停留 ${days} 天 · 排名 #${escapeHTML(loc.ranking || '—')}</div>
                 </div>
                 <div class="drawer-trip-pills">
                     <span class="detail-micro-pill">${days} 天</span>
-                    <span class="detail-micro-pill">#${loc.ranking || '—'}</span>
+                    <span class="detail-micro-pill">#${escapeHTML(loc.ranking || '—')}</span>
                 </div>
             </button>
         `;
@@ -424,7 +445,7 @@ function buildCountryDetailHTML(countryName) {
         <div class="city-breakdown-item">
             <div class="city-breakdown-top">
                 <div>
-                    <div class="city-breakdown-name">${cityName}</div>
+                    <div class="city-breakdown-name">${escapeHTML(cityName)}</div>
                     <div class="city-breakdown-meta">${stat.visits} 次造訪 · 最佳排名 #${Number.isFinite(stat.bestRank) ? stat.bestRank : '—'}</div>
                 </div>
                 <div class="city-pill-row">
@@ -439,8 +460,8 @@ function buildCountryDetailHTML(countryName) {
             <div class="detail-hero-topline">
                 <div>
                     <div class="detail-hero-kicker">Country Detail</div>
-                    <div class="detail-hero-title">${getFlag(countryName)} ${formatPlaceName(countryName)}</div>
-                    <div class="detail-hero-subtitle">${countryLocs.length} 筆旅程 · ${uniqueCities.size} 座城市 · 活動年份 ${yearsLabel}</div>
+                    <div class="detail-hero-title">${getFlag(countryName)} ${escapeHTML(formatPlaceName(countryName))}</div>
+                    <div class="detail-hero-subtitle">${countryLocs.length} 筆旅程 · ${uniqueCities.size} 座城市 · 活動年份 ${escapeHTML(yearsLabel)}</div>
                 </div>
                 <div class="detail-rank-badge">平均 #${avgRank}</div>
             </div>
@@ -451,8 +472,8 @@ function buildCountryDetailHTML(countryName) {
                 <div class="detail-stat-card"><span class="detail-stat-label">平均排名</span><span class="detail-stat-value">#${avgRank}</span></div>
             </div>
             <div class="detail-actions">
-                <button type="button" class="drawer-action-btn drawer-action-btn--primary" data-detail-action="focus-country" data-country="${countryName}">在地圖查看</button>
-                <button type="button" class="drawer-action-btn" data-detail-action="filter-country" data-country="${countryName}">篩選這個國家</button>
+                <button type="button" class="drawer-action-btn drawer-action-btn--primary" data-detail-action="focus-country" data-country="${escapeHTML(countryName)}">在地圖查看</button>
+                <button type="button" class="drawer-action-btn" data-detail-action="filter-country" data-country="${escapeHTML(countryName)}">篩選這個國家</button>
             </div>
         </section>
 
@@ -480,19 +501,20 @@ function getContinent(cName) {
     return "Other";
 }
 function getFlag(c) {
-    const code = flagCodeMap[(c||'').toLowerCase()];
+    const name = textValue(c).toLowerCase();
+    const code = Object.hasOwn(flagCodeMap, name) ? flagCodeMap[name] : null;
     return code ? `<img src="https://flagcdn.com/w20/${code}.png" style="width:17px;vertical-align:middle;border-radius:2px;margin-right:3px;box-shadow:0 0 3px rgba(0,0,0,0.5);">` : "📍";
 }
 function getFlagText(c) {
-    const code = flagCodeMap[(c||'').toLowerCase()];
+    const name = textValue(c).toLowerCase();
+    const code = Object.hasOwn(flagCodeMap, name) ? flagCodeMap[name] : null;
     if (!code) return "📍";
     return String.fromCodePoint(...code.toUpperCase().split('').map(char => 127397 + char.charCodeAt(0)));
 }
 function getCountryArea(feature) {
-    const name = (feature.properties?.name || feature.properties?.ADMIN || '').toLowerCase();
-    if (!name) return 0;
-    if (!countryAreaCache[name]) countryAreaCache[name] = turf.area(feature) / 1_000_000;
-    return countryAreaCache[name];
+    if (typeof turf === 'undefined') return 0;
+    if (!countryAreaCache.has(feature)) countryAreaCache.set(feature, turf.area(feature) / 1_000_000);
+    return countryAreaCache.get(feature);
 }
 const varCSS = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const toastRoot = document.getElementById('toast-root');
@@ -502,6 +524,7 @@ const appModalBody = document.getElementById('app-modal-body');
 const appModalActions = document.getElementById('app-modal-actions');
 const appModalClose = document.getElementById('app-modal-close');
 const appModalBackdrop = appModal?.querySelector('[data-close-modal]');
+let resolveAppModal = null;
 
 function showToast(message, type = 'info', duration = 2600) {
     if (!toastRoot) return;
@@ -522,15 +545,20 @@ function showToast(message, type = 'info', duration = 2600) {
     }, duration);
 }
 
-function closeAppModal() {
+function closeAppModal(confirmed = false) {
     if (!appModal) return;
+    const resolve = resolveAppModal;
+    resolveAppModal = null;
     appModal.classList.remove('is-open');
     appModal.setAttribute('aria-hidden', 'true');
     appModalActions.innerHTML = '';
+    resolve?.(confirmed);
 }
 
-function openAppModal({ title = '提示', message = '', actions = [] }) {
-    if (!appModal) return;
+function openAppModal({ title = '提示', message = '', actions = [] }, resolve) {
+    if (!appModal) { resolve(false); return; }
+    closeAppModal();
+    resolveAppModal = resolve;
 
     appModalTitle.textContent = title;
     appModalBody.textContent = message;
@@ -558,13 +586,10 @@ function showMessageModal({ title = '提示', message = '', confirmText = '知�
                 {
                     label: confirmText,
                     className: 'app-modal-btn app-modal-btn--primary',
-                    onClick: () => {
-                        closeAppModal();
-                        resolve(true);
-                    }
+                    onClick: () => closeAppModal(true)
                 }
             ]
-        });
+        }, resolve);
     });
 }
 
@@ -583,28 +608,22 @@ function showConfirmModal({
                 {
                     label: cancelText,
                     className: 'app-modal-btn',
-                    onClick: () => {
-                        closeAppModal();
-                        resolve(false);
-                    }
+                    onClick: () => closeAppModal()
                 },
                 {
                     label: confirmText,
                     className: danger
                         ? 'app-modal-btn app-modal-btn--danger'
                         : 'app-modal-btn app-modal-btn--primary',
-                    onClick: () => {
-                        closeAppModal();
-                        resolve(true);
-                    }
+                    onClick: () => closeAppModal(true)
                 }
             ]
-        });
+        }, resolve);
     });
 }
 
-appModalClose?.addEventListener('click', closeAppModal);
-appModalBackdrop?.addEventListener('click', closeAppModal);
+appModalClose?.addEventListener('click', () => closeAppModal());
+appModalBackdrop?.addEventListener('click', () => closeAppModal());
 
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && appModal?.classList.contains('is-open')) {
@@ -636,7 +655,7 @@ function updateHeatLayer(sourceLocations = locations) {
     }
 
     const heatPoints = sourceLocations
-        .filter(l => l.lat && l.lng)
+        .filter(hasCoordinates)
         .map(l => {
             const days = calculateDays(l.dateStart, l.dateEnd);
             const rank = parseInt(l.ranking) || 10;
@@ -662,11 +681,15 @@ const chartRegistry = {
     continent: null
 };
 
-function destroyChart(name) {
-    if (chartRegistry[name]) {
-        chartRegistry[name].destroy();
-        chartRegistry[name] = null;
+function updateTravelChart(name, canvas, config) {
+    const chart = chartRegistry[name];
+    if (!chart) {
+        chartRegistry[name] = new Chart(canvas, config);
+        return;
     }
+    chart.data = config.data;
+    chart.options = config.options;
+    chart.update('none');
 }
 
 function getLegendOptions(position = 'top') {
@@ -851,7 +874,7 @@ function syncSubmitButtonUI() {
 
     if (!submitBtn || !cancelBtn) return;
 
-    if (editingId) {
+    if (editingId !== null) {
         setButtonIdle(submitBtn, UI_TEXT.buttons.submitEdit, {
             background: 'linear-gradient(135deg,#f5c842,#d97706)'
         });
@@ -919,50 +942,59 @@ function switchMode(mode) {
 // ==========================================
 // 5. 地圖國家渲染
 // ==========================================
-function renderMapCountries(sourceLocations = locations) {
-    if (!worldGeoJSON) return;
+let countryRenderState = null;
 
-    countryLayerGroup.clearLayers();
-
-    const countryDaysMap = {};
-    sourceLocations.forEach(loc => {
-        const cName = (loc.country || '').toLowerCase();
-        countryDaysMap[cName] = (countryDaysMap[cName] || 0) + calculateDays(loc.dateStart, loc.dateEnd);
-    });
-
-    const maxDays = Math.max(...Object.values(countryDaysMap), 1);
-    let totalExploredAreaKm2 = 0;
-
-    L.geoJSON(worldGeoJSON, {
-        style: (feature) => {
-            const countryName = (feature.properties?.name || feature.properties?.ADMIN || '').toLowerCase();
-            const days = countryDaysMap[countryName] || 0;
-            const isVisited = days > 0;
-
-            if (isVisited) totalExploredAreaKm2 += getCountryArea(feature);
-
-            let fillColor = varCSS('--country-default');
-            let fillOpacity = 0.2;
-
-            if (isVisited) {
-                fillOpacity = 0.4 + (0.5 * (days / maxDays));
-                fillColor = days > 14 ? '#166534' : (days > 5 ? '#22c55e' : '#4ade80');
+function renderMapCountries(sourceLocations = locations, { drawLayer = true } = {}) {
+    if (!worldGeoJSON?.features) return;
+    const { features } = worldGeoJSON;
+    if (countryRenderState?.geometry !== worldGeoJSON) {
+        countryLayerGroup.clearLayers();
+        const cleanName = name => textValue(name).toLowerCase().replace(/^the\s+/, '')
+            .replace(/[’'().,]/g, '').replace(/\s+/g, ' ');
+        const byName = new Map();
+        for (const feature of features) {
+            const properties = feature.properties || {};
+            for (const name of [properties.name, properties.ADMIN, properties.NAME, properties.NAME_EN].filter(Boolean)) {
+                byName.set(cleanName(name), feature);
             }
-
-            return {
-                fillColor,
-                weight: 1,
-                color: varCSS('--country-border'),
-                fillOpacity
-            };
         }
-    }).addTo(countryLayerGroup);
+        countryRenderState = { geometry: worldGeoJSON, cleanName, byName, byLocation: new WeakMap(), layer: null };
+    }
+    const state = countryRenderState;
+    const daysByFeature = new Map();
+    for (const loc of sourceLocations) {
+        if (!state.byLocation.has(loc)) {
+            let feature = null;
+            if (hasCoordinates(loc) && typeof turf !== 'undefined') {
+                const point = turf.point([loc.lng, loc.lat]);
+                feature = features.find(item => ['Polygon', 'MultiPolygon'].includes(item.geometry?.type)
+                    && turf.booleanPointInPolygon(point, item));
+            }
+            state.byLocation.set(loc, feature ?? state.byName.get(state.cleanName(loc.country)) ?? null);
+        }
+        const feature = state.byLocation.get(loc);
+        if (feature) daysByFeature.set(feature, (daysByFeature.get(feature) || 0) + calculateDays(loc.dateStart, loc.dateEnd));
+    }
 
-    document.getElementById('explore-percent').innerText =
-        `${((totalExploredAreaKm2 / EARTH_LAND_AREA_KM2) * 100).toFixed(4)}%`;
+    const area = [...daysByFeature.keys()].reduce((sum, feature) => sum + getCountryArea(feature), 0);
+    document.getElementById('explore-percent').textContent = ((area / EARTH_LAND_AREA_KM2) * 100).toFixed(4) + '%';
+    document.getElementById('explore-area').textContent = Math.round(area).toLocaleString() + ' km² / 1.48億 km²';
+    if (!drawLayer) return;
 
-    document.getElementById('explore-area').innerText =
-        `${Math.round(totalExploredAreaKm2).toLocaleString()} km² / 1.48億 km²`;
+    const maxDays = Math.max(1, ...daysByFeature.values());
+    const defaultColor = varCSS('--country-default');
+    const borderColor = varCSS('--country-border');
+    const style = feature => {
+        const days = daysByFeature.get(feature) || 0;
+        return {
+            fillColor: days > 14 ? '#166534' : days > 5 ? '#22c55e' : days ? '#4ade80' : defaultColor,
+            fillOpacity: days ? 0.4 + 0.5 * days / maxDays : 0.2,
+            weight: 1,
+            color: borderColor
+        };
+    };
+    if (state.layer) state.layer.setStyle(style);
+    else state.layer = L.geoJSON(worldGeoJSON, { style }).addTo(countryLayerGroup);
 }
 
 function renderMapRegions(sourceLocations = locations) {
@@ -981,7 +1013,7 @@ function renderMapRegions(sourceLocations = locations) {
                     fillOpacity: 0.4
                 }
             }).bindPopup(popupContent).addTo(regionLayerGroup);
-        } else if (loc.lat && loc.lng) {
+        } else if (hasCoordinates(loc)) {
             L.circleMarker([loc.lat, loc.lng], {
                 color: varCSS('--cyan'),
                 fillColor: varCSS('--cyan'),
@@ -1032,15 +1064,11 @@ function renderChart(filteredLocs = locations) {
     });
 
     try {
-        destroyChart('annual');
-        chartRegistry.annual = new Chart(
-            barCanvas.getContext('2d'),
+        updateTravelChart('annual', barCanvas,
             getAnnualChartConfig(labels, dataCounts, dataDays, cumulativeCountries)
         );
 
-        destroyChart('continent');
-        chartRegistry.continent = new Chart(
-            pieCanvas.getContext('2d'),
+        updateTravelChart('continent', pieCanvas,
             getContinentChartConfig(continentCounts)
         );
     } catch (error) {
@@ -1082,7 +1110,7 @@ function renderUI(filteredLocations = getFilteredLocations()) {
         }
     }
 
-    const countriesData = {};
+    const countriesData = Object.create(null);
     const uniqueCities = new Set();
     let totalDaysAll = 0;
 
@@ -1202,7 +1230,7 @@ function renderUI(filteredLocations = getFilteredLocations()) {
             const rows = entries.map(loc => {
                 const days = calculateDays(loc.dateStart, loc.dateEnd);
                 return `
-                    <article class="log-item ${editingId === loc.id ? 'editing' : ''}" data-open-log-detail="${loc.id}" tabindex="0" role="button" aria-label="查看 ${formatPlaceName(loc.region)} 詳情">
+                    <article class="log-item ${editingId === loc.id ? 'editing' : ''}" data-open-log-detail="${loc.id}" tabindex="0" role="button" aria-label="查看 ${escapeHTML(formatPlaceName(loc.region))} 詳情">
                         ${buildLogItemHTML(loc, days)}
                     </article>
                 `;
@@ -1212,7 +1240,7 @@ function renderUI(filteredLocations = getFilteredLocations()) {
                 <section class="log-year-group">
                     <div class="log-year-header">
                         <div>
-                            <div class="log-year-title">${groupKey}</div>
+                            <div class="log-year-title">${escapeHTML(groupKey)}</div>
                             <div class="log-year-meta">${entries.length} 筆旅程 · ${totalDays} 天</div>
                         </div>
                     </div>
@@ -1228,9 +1256,13 @@ function renderUI(filteredLocations = getFilteredLocations()) {
     renderChart(filteredLocations);
 }
 
-['search-log','filter-year','filter-continent','sort-by'].forEach(id => {
-    document.getElementById(id)?.addEventListener('input', renderAll);
-    document.getElementById(id)?.addEventListener('change', renderAll);
+let filterTimer;
+document.getElementById('search-log')?.addEventListener('input', () => {
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(() => renderAll(), 150);
+});
+['filter-year', 'filter-continent', 'sort-by'].forEach(id => {
+    document.getElementById(id)?.addEventListener('change', () => renderAll());
 });
 
 document.getElementById('log-list')?.addEventListener('click', async function(e) {
@@ -1257,14 +1289,14 @@ function renderAll() {
     const filtered = getFilteredLocations();
 
     renderUI(filtered);
-    renderMapCountries(filtered);
-    renderMapRegions(filtered);
+    renderMapCountries(filtered, { drawLayer: currentMode === 'country' });
 
     if (currentMode === 'heat') {
         updateHeatLayer(filtered);
     } else if (currentMode === 'country') {
         mapMain.addLayer(countryLayerGroup);
     } else if (currentMode === 'region') {
+        renderMapRegions(filtered);
         mapMain.addLayer(regionLayerGroup);
     }
 }
@@ -1275,341 +1307,358 @@ function renderAll() {
 const regionInput = document.getElementById('input-region');
 const countryInput = document.getElementById('input-country');
 const autocompleteList = document.getElementById('autocomplete-list');
-let debounceTimer;
+const placeSearchButton = document.getElementById('btn-search-place');
+const dateStartEl = document.getElementById('input-date-start');
+const dateEndEl = document.getElementById('input-date-end');
+const rankInput = document.getElementById('input-ranking');
+const trackerForm = document.getElementById('tracker-form');
+let placeSearchRequest = null;
+let selectedPlace = null;
+let travelWritePending = false;
+let createId = null;
 
-regionInput.addEventListener('input', function() {
-    clearTimeout(debounceTimer); const val=this.value.trim();
-    if(val.length<2){ autocompleteList.style.display='none'; return; }
-    debounceTimer=setTimeout(async()=>{
-        try {
-            // 已更新：加上你的 ngrok 網址與繞過警告的 header
-            const data = await apiFetch(`/api/search?q=${encodeURIComponent(val)}`, {}, { timeoutMs: 10000 }); 
-            autocompleteList.innerHTML='';
-            if(data.length===0){ autocompleteList.style.display='none'; return; }
-            data.forEach(item=>{
-                const div=document.createElement('div'); div.className='autocomplete-item';
-                const dc=item.address?.country||'';
-                div.innerHTML=`<strong>${item.name}</strong> <span style="color:var(--text-dim);font-size:11px;">${dc?', '+dc:''}</span>`;
-                div.addEventListener('click',()=>{
-                    regionInput.value=item.name; if(dc) countryInput.value=dc;
-                    autocompleteList.style.display='none';
-                });
-                autocompleteList.appendChild(div);
-            });
-            autocompleteList.style.display='block';
-        } catch(e){}
-    },400);
-});
-document.addEventListener('click', e=>{ if(e.target!==regionInput&&e.target!==autocompleteList) autocompleteList.style.display='none'; });
-
-const dateStartEl=document.getElementById('input-date-start');
-const dateEndEl=document.getElementById('input-date-end');
-dateStartEl?.addEventListener('change',function(){
-    dateEndEl.min=this.value;
-    if(dateEndEl.value&&dateEndEl.value<this.value) dateEndEl.value=this.value;
-});
-
-async function fetchRegionBoundary(region, country = '') {
-    try {
-        const data = await apiFetch(`/api/boundary?region=${encodeURIComponent(region)}&country=${encodeURIComponent(country || '')}`, {}, { timeoutMs: 25000 });
-        if (data && data.length > 0) {
-            const item = data[0];
-            return {
-                lat: parseFloat(item.lat),
-                lng: parseFloat(item.lon),
-                geojson: item.geojson,
-                country: item.address?.country || country || '',
-                region: item.name || region,
-                address: item.address || {},
-                displayName: item.display_name || ''
-            };
-        }
-    } catch(e){ 
-        console.error("邊界抓取失敗:", e); 
-    } 
-    return null;
-}
-
-document.getElementById('tracker-form')?.addEventListener('submit', async function(e) {
-    e.preventDefault();
-
-    const formatDateLocal = (dateStr) => {
-        if (!dateStr) return '';
-        const d = new Date(dateStr);
-        return `${d.getFullYear()}年${String(d.getMonth() + 1).padStart(2, '0')}月${String(d.getDate()).padStart(2, '0')}日`;
+function placeFromCandidate(item) {
+    const place = {
+        lat: numericValue(item?.lat),
+        lng: numericValue(item?.lon),
+        geojson: item?.geojson ?? null,
+        country: textValue(item?.address?.country),
+        region: textValue(item?.name)
     };
-
-    const submitBtn = document.getElementById('submit-btn');
-    setButtonLoading(submitBtn, UI_TEXT.buttons.submitLoading);
-
-    const dStart = dateStartEl.value;
-    const dEnd = dateEndEl.value;
-    const dateRangeStr = `${formatDateLocal(dStart)} 到 ${formatDateLocal(dEnd)}`;
-    const geoData = await fetchRegionBoundary(regionInput.value.trim(), standardizeCountry(countryInput.value));
-    if (!geoData) {
-    showToast(UI_TEXT.toast.geoNotFound, 'error', 3200);
-    syncSubmitButtonUI();
-    return;
+    return hasCoordinates(place) ? place : null;
 }
-    const inferredCountry = geoData.country || countryInput.value;
-    if (!countryInput.value.trim() && inferredCountry) countryInput.value = inferredCountry;
-    const normalizedCountry = formatPlaceName(standardizeCountry(inferredCountry));
-const normalizedRegion = formatPlaceName(regionInput.value.trim());
 
-const newLog = {
-    id: editingId || (new Date(dStart).getTime() + Math.floor(Math.random() * 1000)),
-    date_start: dStart,
-    date_end: dEnd,
-    date_range: dateRangeStr,
-    country: normalizedCountry,
-    region: normalizedRegion,
-    ranking: document.getElementById('input-ranking').value,
-    lat: geoData.lat,
-    lng: geoData.lng,
-    geojson: geoData.geojson
-};
-    const { error }=await supabaseClient.from('travel_logs').upsert([newLog]);
-    if (error) {
-    showToast(`寫入失敗：${error.message}`, 'error', 3600);
+function closePlaceSearch() {
+    placeSearchRequest?.abort();
+    placeSearchRequest = null;
+    autocompleteList.style.display = 'none';
+    autocompleteList.replaceChildren();
 }
-    else {
-    const locObj = { ...newLog, dateStart: dStart, dateEnd: dEnd, dateRange: dateRangeStr };
 
-    if (editingId) {
-        const idx = locations.findIndex(l => l.id === editingId);
-        if (idx !== -1) locations[idx] = locObj;
-        cancelEdit();
-    } else {
-        locations.push(locObj);
-        this.reset();
-        editingId = null;
+[regionInput, countryInput].forEach(input => {
+    input.addEventListener('input', () => {
+        selectedPlace = null;
+        closePlaceSearch();
+    });
+});
+
+trackerForm.addEventListener('input', () => { createId = null; });
+trackerForm.addEventListener('reset', () => {
+    createId = null;
+    selectedPlace = null;
+    closePlaceSearch();
+});
+
+placeSearchButton.addEventListener('click', async () => {
+    const region = regionInput.value.trim();
+    if (region.length < 2) { showToast('請輸入至少兩個字的地點。', 'info'); return; }
+
+    closePlaceSearch();
+    const request = new AbortController();
+    placeSearchRequest = request;
+    const params = new URLSearchParams({ q: region, country: standardizeCountry(countryInput.value) });
+    setButtonLoading(placeSearchButton, '搜尋中…');
+    try {
+        const matches = await apiFetch('/api/search?' + params, { signal: request.signal }, { timeoutMs: 25000 });
+        if (request.signal.aborted) return;
+
+        const candidates = (Array.isArray(matches) ? matches : []).map(placeFromCandidate)
+            .filter(place => place?.region);
+        if (!candidates.length) {
+            showToast('找不到地點，請加上國家再試。', 'info');
+            return;
+        }
+
+        for (const place of candidates) {
+            const option = document.createElement('button');
+            option.type = 'button';
+            option.className = 'autocomplete-item';
+            option.textContent = [place.region, place.country].filter(Boolean).join(' · ');
+            option.addEventListener('click', () => {
+                selectedPlace = place;
+                regionInput.value = place.region;
+                if (place.country) countryInput.value = place.country;
+                createId = null;
+                closePlaceSearch();
+            });
+            autocompleteList.appendChild(option);
+        }
+        autocompleteList.style.display = 'block';
+    } catch (error) {
+        if (!request.signal.aborted) showToast('地點搜尋暫時無法使用，請稍後再試。', 'error');
+    } finally {
+        if (!placeSearchRequest || placeSearchRequest === request) {
+            placeSearchRequest = null;
+            setButtonIdle(placeSearchButton, '搜尋');
+            if (travelWritePending) placeSearchButton.disabled = true;
+        }
+    }
+});
+
+document.addEventListener('click', event => {
+    if (event.target !== regionInput && event.target !== countryInput && !placeSearchButton.contains(event.target)
+        && !autocompleteList.contains(event.target)) closePlaceSearch();
+});
+
+async function fetchRegionBoundary(region, country) {
+    const params = new URLSearchParams({ region, country });
+    const matches = await apiFetch('/api/boundary?' + params, {}, { timeoutMs: 30000 });
+    return (Array.isArray(matches) ? matches : []).map(placeFromCandidate).find(Boolean) ?? null;
+}
+
+function formatSavedDate(value) {
+    const [year, month, day] = value.split('-');
+    return year + '年' + month + '月' + day + '日';
+}
+
+trackerForm.addEventListener('submit', async function(event) {
+    event.preventDefault();
+    if (travelWritePending || loadingTravelLogs) return;
+
+    const current = locations.find(log => log.id === editingId);
+    if (editingId !== null && !current) {
+        showToast('找不到這筆旅程，請重新整理後再試。', 'warning');
+        return;
+    }
+    const dateStart = dateOnly(dateStartEl.value);
+    const dateEnd = dateOnly(dateEndEl.value);
+    const region = regionInput.value.trim();
+    const country = standardizeCountry(countryInput.value);
+    const ranking = numericValue(rankInput.value);
+    if (!region || !dateStart || !dateEnd || dateEnd < dateStart || !Number.isSafeInteger(ranking) || ranking < 1) {
+        showToast('請確認地點、日期和排名。', 'warning');
+        return;
+    }
+
+    const reusePlace = current && current.region === region && standardizeCountry(current.country) === country;
+    const chosenPlace = reusePlace ? current : selectedPlace;
+    const id = editingId ?? (createId ??= generateTravelId());
+    const submitButton = document.getElementById('submit-btn');
+    const fields = [regionInput, countryInput, dateStartEl, dateEndEl, rankInput, placeSearchButton];
+    travelWritePending = true;
+    closePlaceSearch();
+    fields.forEach(field => { field.disabled = true; });
+    setButtonLoading(submitButton, UI_TEXT.buttons.submitLoading);
+
+    let saved;
+    try {
+        const place = chosenPlace ?? await fetchRegionBoundary(region, country);
+        if (!place) { showToast(UI_TEXT.toast.geoNotFound, 'error', 3200); return; }
+        if (!reusePlace) selectedPlace = place;
+        const changes = writeTravelRow({
+            id, dateStart, dateEnd, ranking,
+            dateRange: formatSavedDate(dateStart) + ' 到 ' + formatSavedDate(dateEnd),
+            country: reusePlace ? current.country : formatPlaceName(standardizeCountry(place.country || country)),
+            region: reusePlace ? current.region : formatPlaceName(region),
+            lat: place.lat, lng: place.lng, geojson: place.geojson
+        });
+        if (!changes.country) { showToast('請填寫國家後再儲存。', 'warning'); return; }
+
+        const table = supabaseClient.from('travel_logs');
+        const { id: rowId, ...values } = changes;
+        const query = current ? table.update(values).eq('id', rowId) : table.insert(changes);
+        const { data, error } = await query.select(TRAVEL_LOG_COLUMNS).single();
+
+        if (error && !current && error.code === '23505') {
+            const { data: existing, error: readError } = await supabaseClient.from('travel_logs')
+                .select(TRAVEL_LOG_COLUMNS).eq('id', rowId).maybeSingle();
+            if (readError) throw readError;
+            const known = existing && writeTravelRow(readTravelRow(existing));
+            const savedFields = ['date_start', 'date_end', 'country', 'region', 'ranking', 'lat', 'lng'];
+            if (!known || !savedFields.every(field => known[field] === changes[field])) {
+                createId = null;
+                throw new Error('旅程編號重複，請再按一次儲存。');
+            }
+            saved = readTravelRow(existing);
+        } else {
+            if (error) throw error;
+            saved = readTravelRow(data);
+        }
+    } catch (error) {
+        showToast('儲存失敗：' + error.message, 'error', 3600);
+    } finally {
+        travelWritePending = false;
+        fields.forEach(field => { field.disabled = false; });
         syncSubmitButtonUI();
     }
 
+    if (!saved) return;
+    locations = [...locations.filter(log => log.id !== saved.id), saved];
+    editingId = null;
+    trackerForm.reset();
+    syncSubmitButtonUI();
+    if (appShellState.openSheet === 'compose') closeSheet('compose');
     renderAll();
-    mapMain.flyTo([geoData.lat, geoData.lng], currentMode === 'country' ? 4 : 6);
-    closeSheet('compose');
-}
-
-syncSubmitButtonUI();
+    if (hasCoordinates(saved)) mapMain.flyTo([saved.lat, saved.lng], currentMode === 'country' ? 4 : 6);
 });
 
 function editLocation(id) {
-    const loc=locations.find(l=>l.id===id); if(!loc) return;
-    countryInput.value=loc.country; regionInput.value=loc.region;
-    dateStartEl.value=loc.dateStart||''; dateEndEl.value=loc.dateEnd||'';
-    document.getElementById('input-ranking').value=loc.ranking||'';
-    editingId=id;
+    if (travelWritePending) return;
+    const loc = locations.find(log => log.id === id);
+    if (!loc) return;
+    createId = null;
+    selectedPlace = null;
+    closePlaceSearch();
+    countryInput.value = loc.country;
+    regionInput.value = loc.region;
+    dateStartEl.value = loc.dateStart || '';
+    dateEndEl.value = loc.dateEnd || '';
+    rankInput.value = loc.ranking ?? '';
+    editingId = id;
     syncSubmitButtonUI();
     renderUI();
     openComposeSheet();
 }
 
 function cancelEdit() {
+    if (travelWritePending) return;
     editingId = null;
-    document.getElementById('tracker-form').reset();
+    trackerForm.reset();
     syncSubmitButtonUI();
     renderUI();
 }
+
 async function deleteLocation(id) {
     const confirmed = await showConfirmModal({
         title: UI_TEXT.modal.confirmDeleteTitle,
-message: UI_TEXT.modal.confirmDeleteMessage,
-confirmText: UI_TEXT.modal.confirmDeleteYes,
-cancelText: UI_TEXT.modal.confirmDeleteNo,
+        message: UI_TEXT.modal.confirmDeleteMessage,
+        confirmText: UI_TEXT.modal.confirmDeleteYes,
+        cancelText: UI_TEXT.modal.confirmDeleteNo,
         danger: true
     });
+    if (!confirmed || travelWritePending) return;
 
-    if (!confirmed) return;
-
-    const { error } = await supabaseClient.from('travel_logs').delete().eq('id', id);
-
-    if (error) {
-        showToast(`刪除失敗：${error.message}`, 'error', 3600);
-    } else {
-        locations = locations.filter(l => l.id !== id);
-        if (editingId === id) cancelEdit();
-        renderAll();
-        showToast(UI_TEXT.toast.deleteDone, 'success');
+    travelWritePending = true;
+    try {
+        const { error } = await supabaseClient.from('travel_logs').delete().eq('id', id).select('id').single();
+        if (error) throw error;
+    } catch (error) {
+        showToast('刪除失敗：' + error.message, 'error', 3600);
+        return;
+    } finally {
+        travelWritePending = false;
     }
+    locations = locations.filter(log => log.id !== id);
+    if (editingId === id) cancelEdit();
+    renderAll();
+    showToast(UI_TEXT.toast.deleteDone, 'success');
 }
 
-function importData(event) {
-    const file=event.target.files[0]; if(!file) return;
-    const reader=new FileReader();
-    reader.onload=async function(e){
-        try {
-            const importedData=JSON.parse(e.target.result);
-            if(Array.isArray(importedData)){
-                const btn = document.getElementById('btn-import-open');
-                setButtonLoading(btn, UI_TEXT.buttons.importLoading);
-                const payload=importedData.map(l=>({ id:l.id, date_start:l.dateStart||'', date_end:l.dateEnd||'', date_range:l.dateRange||'', country:l.country, region:l.region, ranking:l.ranking||l.rating||10, lat:l.lat, lng:l.lng, geojson:l.geojson }));
-                const { error }=await supabaseClient.from('travel_logs').upsert(payload);
-                if (error) {
-    showToast(`匯入失敗：${error.message}`, 'error', 3600);
-} else {
-    locations = importedData;
-    renderAll();
-    showToast(`成功匯入 ${importedData.length} 筆戰報。`, 'success', 3000);
-}
-setButtonIdle(btn, UI_TEXT.buttons.importIdle);
-} else {
-    showToast(UI_TEXT.toast.importFormatError, 'warning', 3200);
-}
-} catch(err) {
-    showToast(UI_TEXT.toast.importParseError, 'error', 3200);
-}
-    };
-    reader.readAsText(file); event.target.value='';
+async function importData(event) {
+    const file = event.target.files[0];
+    event.target.value = '';
+    if (!file || travelWritePending || loadingTravelLogs) return;
+
+    const button = document.getElementById('btn-import-open');
+    travelWritePending = true;
+    setButtonLoading(button, UI_TEXT.buttons.importLoading);
+    let saved = false;
+    try {
+        const imported = readTravelBackup(JSON.parse(await file.text()));
+        const { error } = await supabaseClient.from('travel_logs').upsert(imported.map(writeTravelRow));
+        if (error) throw error;
+        saved = true;
+
+        const merged = new Map(locations.map(log => [log.id, log]));
+        imported.forEach(log => merged.set(log.id, log));
+        locations = [...merged.values()];
+        locations = await readTravelLogs();
+        showToast('成功匯入 ' + imported.length + ' 筆旅程。', 'success', 3000);
+    } catch (error) {
+        if (saved) {
+            console.warn('Reload after import failed:', error);
+            showToast('匯入已儲存。請重新整理以核對最新紀錄。', 'warning', 3600);
+        } else {
+            const message = error instanceof SyntaxError ? UI_TEXT.toast.importParseError : error.message;
+            showToast('匯入失敗：' + message, 'error', 3600);
+        }
+    } finally {
+        travelWritePending = false;
+        setButtonIdle(button, UI_TEXT.buttons.importIdle);
+        if (saved) renderAll();
+    }
 }
 
 function exportData(type) {
-    if (locations.length === 0) {
-    showToast(UI_TEXT.toast.noExportData, 'warning', 2800);
-    return;
-}
-    let dataStr, mimeType, extension;
-    if(type==='json'){ dataStr=JSON.stringify(locations,null,2); mimeType="application/json"; extension="json"; }
-    else if(type==='csv'){
-        const headers=["id","dateStart","dateEnd","country","region","ranking","lat","lng"];
-        const rows=[headers.join(",")];
-        locations.forEach(l=>rows.push(headers.map(h=>`"${l[h]||''}"`).join(",")));
-        dataStr=rows.join("\n"); mimeType="text/csv;charset=utf-8;"; extension="csv";
+    if (!locations.length) {
+        showToast(UI_TEXT.toast.noExportData, 'warning', 2800);
+        return;
     }
-    const blob=new Blob([dataStr],{type:mimeType}), url=URL.createObjectURL(blob);
-    const a=document.createElement("a"); a.href=url; a.download=`travel_log.${extension}`; a.click(); URL.revokeObjectURL(url);
+
+    let content = JSON.stringify(locations, null, 2);
+    let mimeType = 'application/json';
+    if (type === 'csv') {
+        const headers = ['id', 'dateStart', 'dateEnd', 'country', 'region', 'ranking', 'lat', 'lng'];
+        const csvField = value => '"' + String(value ?? '').replaceAll('"', '""') + '"';
+        const rows = locations.map(log => headers.map(key => csvField(log[key])).join(','));
+        content = [headers.join(','), ...rows].join('\n');
+        mimeType = 'text/csv;charset=utf-8;';
+    }
+    const url = URL.createObjectURL(new Blob([content], { type: mimeType }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'travel_log.' + type;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-async function playTimeline() {
-    const validLocs=[...locations].filter(l=>l.lat&&l.lng&&extractYear(l)).sort((a,b)=>{
-        const ta=a.dateStart?new Date(a.dateStart).getTime():a.id;
-        const tb=b.dateStart?new Date(b.dateStart).getTime():b.id;
-        return ta-tb;
-    });
-    if (validLocs.length === 0) {
-    showToast(UI_TEXT.toast.noTimelineData, 'warning', 3000);
-    return;
-}
-    switchMode('region'); regionLayerGroup.clearLayers();
-    const btn = document.getElementById('btn-timeline');
-    setButtonLoading(btn, UI_TEXT.buttons.timelineLoading, { opacity: '1' });
-    const finalPathLine=L.polyline([],{color:'#f5c842',weight:3,opacity:0.8}).addTo(regionLayerGroup);
-    const animatingPathLine=L.polyline([],{color:'#f5c842',weight:3,dashArray:'5,8',opacity:0.9}).addTo(regionLayerGroup);
-    const personIcon=L.divIcon({ html:'<div style="font-size:28px;text-shadow:2px 2px 4px rgba(0,0,0,0.6);transform:scaleX(-1);">🚶‍♂️</div>', className:'', iconSize:[28,28], iconAnchor:[14,28] });
-    let movingMarker=null, completedPath=[], currentContinuousLng=null;
-    function animateMovement(start,end,duration){
-        return new Promise(resolve=>{
-            const t0=performance.now();
-            function step(t){
-                let p=Math.min((t-t0)/duration,1), e=p*(2-p);
-                movingMarker.setLatLng([start[0]+(end[0]-start[0])*e, start[1]+(end[1]-start[1])*e]);
-                animatingPathLine.setLatLngs([start,[start[0]+(end[0]-start[0])*e,start[1]+(end[1]-start[1])*e]]);
-                if(p<1) requestAnimationFrame(step); else { animatingPathLine.setLatLngs([]); resolve(); }
-            }
-            requestAnimationFrame(step);
-        });
-    }
-    for(let i=0;i<validLocs.length;i++){
-        const loc=validLocs[i]; let targetLat=loc.lat, targetLng=loc.lng;
-        if(i===0){
-            currentContinuousLng=targetLng;
-            const sc=[targetLat,currentContinuousLng];
-            mapMain.flyTo(sc,5,{duration:1.5});
-            movingMarker=L.marker(sc,{icon:personIcon}).addTo(regionLayerGroup);
-            completedPath.push(sc);
-            await new Promise(r=>setTimeout(r,1500));
-        } else {
-            const prev=completedPath[completedPath.length-1];
-            let diff=targetLng-(currentContinuousLng%360);
-            if(diff>180) diff-=360; else if(diff<-180) diff+=360;
-            currentContinuousLng+=diff;
-            const next=[targetLat,currentContinuousLng];
-            const distKm=turf.distance(turf.point([prev[1],prev[0]]),turf.point([targetLng,targetLat]));
-            let dur=Math.max(1200,Math.min((distKm/2000)*1000,4000));
-            mapMain.flyTo([targetLat,currentContinuousLng],4,{duration:dur/1000});
-            await animateMovement(prev,next,dur);
-            completedPath.push(next); finalPathLine.setLatLngs(completedPath);
-        }
-        L.circleMarker([targetLat,currentContinuousLng],{color:'#f5c842',fillColor:'#f5c842',fillOpacity:0.9,radius:8})
-         .bindPopup(buildTimelinePopup(loc))
-         .addTo(regionLayerGroup).openPopup();
-        await new Promise(r=>setTimeout(r,1000));
-    }
-    showToast(UI_TEXT.toast.timelineDone, 'success', 2600);
-    setButtonIdle(btn, UI_TEXT.buttons.timelineIdle);
-    renderMapRegions();
-}
-
-// ==========================================
-// 🚀 真 AI 戰略預測引擎 (對接 Render 雲端後端)
-// ==========================================
 async function recommendNext() {
-    if (locations.length === 0) {
-    showToast(UI_TEXT.toast.aiNoData, 'warning', 3200);
-    return;
-}
+    if (!locations.length) {
+        showToast(UI_TEXT.toast.aiNoData, 'warning', 3200);
+        return;
+    }
 
-    const btn = document.getElementById('btn-ai');
-const originalText = btn.innerHTML;
-
-setButtonLoading(btn, UI_TEXT.buttons.aiLoading, {
-    useHtml: true
-});
-
-    // 1. 整理戰報數據，精簡傳給後端的 payload
-    const payload = locations.map(l => ({
-        country: l.country,
-        region: l.region,
-        ranking: parseInt(l.ranking) || 10,
-        days: calculateDays(l.dateStart, l.dateEnd)
-    }));
+    const button = document.getElementById('btn-ai');
+    const originalLabel = button.innerHTML;
+    setButtonLoading(button, UI_TEXT.buttons.aiLoading, { useHtml: true });
 
     try {
-        // 2. 呼叫 Render 雲端 Python FastAPI (已換成正式網址，並移除 ngrok header)
-        const aiResult = await apiFetch('/api/recommend', {
+        const { data, error } = await supabaseClient.auth.getSession();
+        const token = data?.session?.access_token;
+        if (error || !token) {
+            showToast('請重新登入後再使用 AI 建議。', 'warning', 3200);
+            return;
+        }
+        const logs = locations.map(log => ({
+            country: log.country,
+            region: log.region,
+            ranking: log.ranking ?? 10,
+            days: calculateDays(log.dateStart, log.dateEnd)
+        }));
+        const result = await apiFetch('/api/recommend', {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({ logs: payload })
-        }, { timeoutMs: 18000 });
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+            body: JSON.stringify({ logs })
+        }, { timeoutMs: 38000 });
 
-        // 3. 展示 AI 運算結果
-        const msg = `${UI_TEXT.ai.header}
-
-${UI_TEXT.ai.analysis}
-${aiResult.analysis}
-
-${UI_TEXT.ai.target}
-【 ${getFlagText(aiResult.recommend_country)} ${aiResult.recommend_country} - ${aiResult.recommend_city} 】
-
-${UI_TEXT.ai.reason}
-${aiResult.reason}`;
-
+        const message = [
+            UI_TEXT.ai.header,
+            UI_TEXT.ai.analysis + ' ' + result.analysis,
+            UI_TEXT.ai.target + ' ' + getFlagText(result.recommend_country) + ' '
+                + result.recommend_country + ' - ' + result.recommend_city,
+            UI_TEXT.ai.reason + ' ' + result.reason
+        ].join('\n\n');
         await showMessageModal({
-    title: UI_TEXT.modal.aiTitle,
-    message: msg,
-    confirmText: UI_TEXT.modal.aiClose
-});
-
+            title: UI_TEXT.modal.aiTitle,
+            message,
+            confirmText: UI_TEXT.modal.aiClose
+        });
     } catch (error) {
-        console.error('AI 請求失敗:', error);
-        const detail = window.location.protocol === 'file:'
-            ? `你目前像是直接開 zip 內的 HTML。前端會先嘗試本機 8000，再退回雲端備援；若還是失敗，代表 API 端沒醒或沒啟動。`
-            : `前端按鈕本身正常，失敗的是 API 端連線。系統已先嘗試同網域 / 本機 8000，再退回雲端備援。`;
+        console.warn('AI request failed:', error);
+        const messages = {
+            401: '登入已過期，請重新登入後再試。',
+            403: '這個帳號無法使用旅遊推薦。',
+            413: '旅遊紀錄過多，暫時無法送出。',
+            422: '紀錄欄位或筆數超出 AI 推薦可處理的範圍。',
+            429: 'AI 推薦剛執行過，請稍候再試。'
+        };
         await showMessageModal({
             title: 'AI 服務暫時不可用',
-            message: `${UI_TEXT.toast.aiUnavailable}
-
-${detail}`,
+            message: messages[error.status] || UI_TEXT.toast.aiUnavailable,
             confirmText: '知道了'
         });
-        showToast(UI_TEXT.toast.aiUnavailable, 'error', 4200);
     } finally {
-        // 恢復 UI 狀態
-       setButtonIdle(btn, originalText, {
-    useHtml: true
-});
+        setButtonIdle(button, originalLabel, { useHtml: true });
     }
 }
 
@@ -1617,14 +1666,18 @@ ${detail}`,
 // 🔒 Auth & Session Management (登入閘門)
 // ==========================================
 async function checkAuth() {
-    const { data: { session }, error } = await supabaseClient.auth.getSession();
-    if (session) {
-        hideLoginOverlay();
-        initApp(); // 有鑰匙，才啟動主程式拉資料
-    } else {
-        // 沒鑰匙，顯示登入畫面並擋住
-        document.getElementById('login-overlay').style.display = 'flex';
+    try {
+        const { data, error } = await supabaseClient.auth.getSession();
+        if (error) throw error;
+        if (data?.session) {
+            hideLoginOverlay();
+            await initApp();
+            return;
+        }
+    } catch (error) {
+        console.warn('Session check failed:', error);
     }
+    document.getElementById('login-overlay').style.display = 'flex';
 }
 
 async function handleLogin(e) {
@@ -1634,21 +1687,19 @@ async function handleLogin(e) {
     const btn = document.getElementById('login-btn');
     const errorDiv = document.getElementById('login-error');
 
-    btn.innerText = 'AUTHENTICATING...';
+    setButtonLoading(btn, '登入中…');
     errorDiv.style.display = 'none';
 
-    const { data, error } = await supabaseClient.auth.signInWithPassword({
-        email: email,
-        password: password,
-    });
-
-    if (error) {
-        errorDiv.innerText = 'Access Denied: ' + error.message;
-        errorDiv.style.display = 'block';
-        btn.innerText = 'LOGIN 系統登入';
-    } else {
+    try {
+        const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+        if (error) throw error;
         hideLoginOverlay();
-        initApp();
+        await initApp();
+    } catch (error) {
+        errorDiv.innerText = '登入失敗：' + error.message;
+        errorDiv.style.display = 'block';
+    } finally {
+        setButtonIdle(btn, '登入');
     }
 }
 
@@ -1670,7 +1721,6 @@ document.getElementById('btn-mode-country')?.addEventListener('click', () => swi
 document.getElementById('btn-mode-region')?.addEventListener('click', () => switchMode('region'));
 document.getElementById('btn-mode-heat')?.addEventListener('click', () => switchMode('heat'));
 
-document.getElementById('btn-timeline')?.addEventListener('click', playTimeline);
 document.getElementById('btn-ai')?.addEventListener('click', recommendNext);
 
 document.getElementById('btn-export-json')?.addEventListener('click', () => exportData('json'));
@@ -1683,10 +1733,6 @@ document.getElementById('btn-import-open')?.addEventListener('click', () => {
 document.getElementById('import-file')?.addEventListener('change', importData);
 
 document.getElementById('btn-logout')?.addEventListener('click', handleLogout);
-
-// 🚀 網頁載入後的第一個動作：從檢查權限開始！
-document.addEventListener('DOMContentLoaded', checkAuth);
-
 
 // ==========================================
 // iOS-style interaction layer
@@ -1749,7 +1795,7 @@ function applyAccessibilityPreferences() {
 
 function updateComposeHeader() {
     if (!composeSheetTitle) return;
-    composeSheetTitle.innerHTML = editingId
+    composeSheetTitle.innerHTML = editingId !== null
         ? '<span class="panel-title-icon">✏️</span> 編輯旅程'
         : '<span class="panel-title-icon">✈️</span> 新增旅程';
 }
@@ -1798,6 +1844,7 @@ function openSheet(name) {
 }
 
 function closeSheet(name = appShellState.openSheet) {
+    if (name === 'compose') closePlaceSearch();
     if (name && sheetRegistry[name]) {
         sheetRegistry[name].classList.remove('is-open');
         sheetRegistry[name].setAttribute('aria-hidden', 'true');
@@ -1900,9 +1947,6 @@ function handleSheetTriggers() {
     document.querySelectorAll('[data-close-sheet]').forEach(btn => {
         btn.addEventListener('click', () => closeSheet(btn.getAttribute('data-close-sheet')));
     });
-
-    document.getElementById('topbar-open-compose')?.addEventListener('click', openComposeSheet);
-    document.getElementById('topbar-open-filters')?.addEventListener('click', openFilterSheet);
 
     document.getElementById('country-summary-hero')?.addEventListener('click', (e) => {
         const card = e.target.closest('[data-open-country-detail]');
@@ -2064,13 +2108,13 @@ function updateActiveFilterSummary(filteredLocations = getFilteredLocations()) {
     ];
 
     if (searchKeyword) {
-        chips.push(`<span class="filter-chip"><span>搜尋</span><strong>${searchKeyword}</strong></span>`);
+        chips.push(`<span class="filter-chip"><span>搜尋</span><strong>${escapeHTML(searchKeyword)}</strong></span>`);
     }
     if (filterContinent !== 'all') {
         chips.push(`<span class="filter-chip"><span>洲別</span><strong>${getContinentLabel(filterContinent)}</strong></span>`);
     }
     if (filterYear !== 'all') {
-        chips.push(`<span class="filter-chip"><span>年份</span><strong>${filterYear}</strong></span>`);
+        chips.push(`<span class="filter-chip"><span>年份</span><strong>${escapeHTML(filterYear)}</strong></span>`);
     }
 
     chipsRoot.innerHTML = chips.join('');
@@ -2156,4 +2200,5 @@ document.addEventListener('DOMContentLoaded', () => {
     updateComposeHeader();
     syncFilterShortcutState();
     updateActiveFilterSummary([]);
-});
+    checkAuth();
+}, { once: true });

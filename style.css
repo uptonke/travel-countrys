@@ -492,6 +492,8 @@ select option { background-color: var(--panel-solid); color: var(--text-main); }
 input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.5); cursor: pointer; }
 
 .date-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.place-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; }
+.place-search button { padding: 0 0.8rem; white-space: nowrap; }
 
 /* Autocomplete */
 .autocomplete-items {
@@ -506,6 +508,11 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.5); cur
 .autocomplete-items::-webkit-scrollbar { width: 4px; }
 .autocomplete-items::-webkit-scrollbar-thumb { background: var(--border-bright); border-radius: 2px; }
 .autocomplete-item {
+    display: block;
+    width: 100%;
+    background: transparent;
+    border: 0;
+    text-align: left;
     padding: 0.65rem 0.9rem;
     cursor: pointer;
     border-bottom: 1px solid var(--border);

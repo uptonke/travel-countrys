@@ -1,144 +1,5 @@
 // Local overrides layered on top of the original full app core.
 (function () {
-    // ---------- Geocoding fallback ----------
-    const COUNTRY_CODES = {
-        china:'cn', prc:'cn', '中國':'cn', '中国':'cn', taiwan:'tw', roc:'tw', '台灣':'tw', '臺灣':'tw',
-        japan:'jp', thailand:'th', singapore:'sg', malaysia:'my', italy:'it', france:'fr', germany:'de', spain:'es',
-        portugal:'pt', netherlands:'nl', belgium:'be', austria:'at', switzerland:'ch', uk:'gb', 'united kingdom':'gb',
-        usa:'us', 'united states':'us', 'united states of america':'us', uae:'ae', 'united arab emirates':'ae'
-    };
-
-    function normalizeGeo(item, fallbackCountry, fallbackRegion) {
-        if (!item) return null;
-        const lat = parseFloat(item.lat), lng = parseFloat(item.lon);
-        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
-        return {
-            lat, lng, geojson: item.geojson || null,
-            country: item.address?.country || fallbackCountry || '',
-            region: item.name || fallbackRegion || '',
-            address: item.address || {},
-            displayName: item.display_name || ''
-        };
-    }
-
-    function geoScore(item, region) {
-        const name = String((item?.name || '') + ' ' + (item?.display_name || '')).toLowerCase();
-        const target = String(region || '').toLowerCase();
-        const polygon = ['Polygon','MultiPolygon'].includes(item?.geojson?.type);
-        return (target && name.includes(target) ? 4 : 0)
-            + (polygon ? 3 : 0)
-            + (item?.class === 'boundary' || ['administrative','city','municipality'].includes(item?.type) ? 2 : 0)
-            + (item?.lat && item?.lon ? 1 : 0);
-    }
-
-    async function directGeocode(region, country = '') {
-        const cc = COUNTRY_CODES[String(country).trim().toLowerCase()] || '';
-        const r = String(region).trim(), c = String(country).trim();
-        const variants = [
-            {city:r, country:c, countrycodes:cc},
-            {q:c ? r + ', ' + c : r, countrycodes:cc},
-            {q:c ? r + ' city, ' + c : r + ' city', countrycodes:cc},
-            {q:r, countrycodes:cc},
-            {q:c ? r + ', ' + c : r}
-        ];
-        const seen = new Set();
-        for (const variant of variants) {
-            const p = new URLSearchParams({format:'json', addressdetails:'1', limit:'5', polygon_geojson:'1', polygon_threshold:'0.005', 'accept-language':'en'});
-            Object.entries(variant).forEach(([k,v]) => { if (v) p.set(k,v); });
-            const url = 'https://nominatim.openstreetmap.org/search?' + p;
-            if (seen.has(url)) continue;
-            seen.add(url);
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 12000);
-            try {
-                const res = await fetch(url, {signal: controller.signal});
-                if (!res.ok) continue;
-                const data = await res.json();
-                if (Array.isArray(data) && data.length) return [...data].sort((a,b) => geoScore(b,r) - geoScore(a,r))[0];
-            } catch (e) {
-                console.warn('Direct Nominatim fallback failed:', e);
-            } finally {
-                clearTimeout(timer);
-            }
-        }
-        return null;
-    }
-
-    const backendBoundary = typeof fetchRegionBoundary === 'function' ? fetchRegionBoundary : null;
-    fetchRegionBoundary = async function(region, country = '') {
-        const r = String(region || '').trim(), c = String(country || '').trim();
-        if (!r) return null;
-        if (backendBoundary) {
-            try {
-                const result = await backendBoundary(r, c);
-                if (result) return result;
-            } catch (e) {
-                console.warn('Backend geocode failed; using fallback:', e);
-            }
-        }
-        return normalizeGeo(await directGeocode(r,c), c, r);
-    };
-
-    // ---------- Country map: coordinates first ----------
-    const cleanCountry = name => String(name || '').trim().toLowerCase().replace(/^the\s+/,'').replace(/[’'().,]/g,'').replace(/\s+/g,' ');
-
-    function countryFeatureIndex(lat, lng) {
-        if (!worldGeoJSON?.features || !Number.isFinite(lat) || !Number.isFinite(lng) || typeof turf === 'undefined') return null;
-        const point = turf.point([lng, lat]);
-        for (let i=0; i<worldGeoJSON.features.length; i++) {
-            try {
-                if (worldGeoJSON.features[i]?.geometry && turf.booleanPointInPolygon(point, worldGeoJSON.features[i])) return i;
-            } catch (_) {}
-        }
-        return null;
-    }
-
-    renderMapCountries = function(sourceLocations = locations) {
-        if (!worldGeoJSON?.features) return;
-        countryLayerGroup.clearLayers();
-        const byIndex = new Map(), byName = new Map();
-        sourceLocations.forEach(loc => {
-            const days = calculateDays(loc.dateStart, loc.dateEnd);
-            const idx = countryFeatureIndex(parseFloat(loc.lat), parseFloat(loc.lng));
-            if (idx !== null) byIndex.set(idx, (byIndex.get(idx) || 0) + days);
-            else {
-                const key = cleanCountry(loc.country);
-                if (key) byName.set(key, (byName.get(key) || 0) + days);
-            }
-        });
-
-        const maxDays = Math.max(...byIndex.values(), ...byName.values(), 1);
-        let explored = 0;
-        const idxMap = new WeakMap();
-        worldGeoJSON.features.forEach((f,i) => idxMap.set(f,i));
-
-        L.geoJSON(worldGeoJSON, {
-            style: feature => {
-                const idx = idxMap.get(feature);
-                let days = byIndex.get(idx) || 0;
-                if (!days) {
-                    const p = feature?.properties || {};
-                    for (const raw of [p.name,p.ADMIN,p.NAME,p.NAME_EN].filter(Boolean)) {
-                        days += byName.get(cleanCountry(raw)) || 0;
-                    }
-                }
-                const visited = days > 0;
-                if (visited) explored += getCountryArea(feature);
-                return {
-                    fillColor: visited ? (days > 14 ? '#166534' : days > 5 ? '#22c55e' : '#4ade80') : varCSS('--country-default'),
-                    weight: 1,
-                    color: varCSS('--country-border'),
-                    fillOpacity: visited ? 0.4 + 0.5 * (days / maxDays) : 0.2
-                };
-            }
-        }).addTo(countryLayerGroup);
-
-        const pct = document.getElementById('explore-percent');
-        const area = document.getElementById('explore-area');
-        if (pct) pct.innerText = ((explored / EARTH_LAND_AREA_KM2) * 100).toFixed(4) + '%';
-        if (area) area.innerText = Math.round(explored).toLocaleString() + ' km² / 1.48億 km²';
-    };
-
     // ---------- Timeline vs city ranking ----------
     function installRankingUI() {
         document.querySelectorAll('[data-filter-sort]').forEach(el => el.remove());
@@ -215,7 +76,7 @@
         root.innerHTML = cities.map(s => {
             const l = s.latest;
             const rank = Number.isFinite(s.rank) ? '#' + s.rank : '—';
-            return '<button type="button" class="city-rank-card" data-city-rank-log-id="' + l.id + '"><span class="city-rank-number">' + rank + '</span><span class="city-rank-main"><span class="city-rank-place">' + getFlag(l.country) + ' ' + formatPlaceName(l.region) + '</span><span class="city-rank-meta">' + formatPlaceName(l.country) + ' · ' + s.visits + ' 次造訪 · 累計 ' + s.totalDays + ' 天</span></span><span class="city-rank-chevron">›</span></button>';
+            return '<button type="button" class="city-rank-card" data-city-rank-log-id="' + l.id + '"><span class="city-rank-number">' + rank + '</span><span class="city-rank-main"><span class="city-rank-place">' + getFlag(l.country) + ' ' + escapeHTML(formatPlaceName(l.region)) + '</span><span class="city-rank-meta">' + escapeHTML(formatPlaceName(l.country)) + ' · ' + s.visits + ' 次造訪 · 累計 ' + s.totalDays + ' 天</span></span><span class="city-rank-chevron">›</span></button>';
         }).join('');
     }
 
@@ -236,7 +97,7 @@
 
     // Remove ranking badge from timeline rows; ranking now lives in Insights.
     buildLogItemHTML = function(loc, days) {
-        return '<div class="log-item-main"><div class="log-item-info"><div class="log-item-place">' + getFlag(loc.country) + ' ' + formatPlaceName(loc.region) + '</div><div class="log-item-meta">' + formatPlaceName(loc.country) + ' · ' + days + ' 天</div><div class="log-date">' + UI_TEXT.popup.date + ' ' + (loc.dateRange || buildDateRangeLabel(loc)) + '</div></div><div class="log-item-side"><span class="log-chevron">›</span></div></div><div class="action-group"><button class="action-btn edit-btn" data-action="edit" data-id="' + loc.id + '">' + UI_TEXT.log.edit + '</button><button class="action-btn delete-btn" data-action="delete" data-id="' + loc.id + '">' + UI_TEXT.log.delete + '</button></div>';
+        return '<div class="log-item-main"><div class="log-item-info"><div class="log-item-place">' + getFlag(loc.country) + ' ' + escapeHTML(formatPlaceName(loc.region)) + '</div><div class="log-item-meta">' + escapeHTML(formatPlaceName(loc.country)) + ' · ' + days + ' 天</div><div class="log-date">' + UI_TEXT.popup.date + ' ' + escapeHTML(buildDateRangeLabel(loc)) + '</div></div><div class="log-item-side"><span class="log-chevron">›</span></div></div><div class="action-group"><button class="action-btn edit-btn" data-action="edit" data-id="' + loc.id + '">' + UI_TEXT.log.edit + '</button><button class="action-btn delete-btn" data-action="delete" data-id="' + loc.id + '">' + UI_TEXT.log.delete + '</button></div>';
     };
 
     // ---------- Date validation fix ----------
