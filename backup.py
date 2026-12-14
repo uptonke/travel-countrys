@@ -1,5 +1,6 @@
-"""Read-only backup from Travel DB. Encrypt output in CI before uploading."""
+"""Read-only backup from Travel DB. Output is intentionally public."""
 import json
+from datetime import datetime, timezone
 import os
 from pathlib import Path
 import requests
@@ -46,7 +47,10 @@ def backup():
             break
     if not data or len(data) != expected or len({row["id"] for row in data}) != expected:
         raise RuntimeError("Refusing empty or incomplete backup")
-    path = Path(os.environ["TRAVEL_BACKUP_OUTPUT"])
+    directory = Path("backups")
+    directory.mkdir(exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
+    path = directory / f"travel_log_{stamp}.json"
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Verified {len(data)} records")
 
