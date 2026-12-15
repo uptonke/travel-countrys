@@ -176,10 +176,10 @@
     try {
         vectorLayer = await loadBasemap(currentStyle);
     } catch (error) {
-        console.warn('Keeping CartoDB:', error);
+        console.warn('Keeping raster basemap:', error);
         return;
     }
-    mapMain.removeLayer(cartoBasemap);
+    mapMain.removeLayer(rasterBasemap);
     updateHeader(currentStyle);
     injectControlStyle();
 

@@ -34,7 +34,7 @@ function element(id = '') {
     };
 }
 
-function setup(rows = [row], { installUI = false, pageLimit = Infinity } = {}) {
+function setup(rows = [row], { installUI = false, pageLimit = Infinity, cartoKey } = {}) {
     const db = new Map(rows.map(r => [r.id, { ...r }]));
     const dbCalls = [];
     const ui = new Map();
@@ -51,7 +51,9 @@ function setup(rows = [row], { installUI = false, pageLimit = Infinity } = {}) {
         querySelectorAll(selector) {
             return selector === '[data-open-sheet]' ? [view('topbar-open-compose')] : [];
         },
-        querySelector() { return null; },
+        querySelector(selector) {
+            return selector === 'meta[name="carto-basemaps-key"]' && cartoKey ? { content: cartoKey } : null;
+        },
         createElement() { return element(); }
     });
     const map = { zoomControl: { setPosition() {} }, setView() { return this; }, flyTo() {} };
@@ -97,7 +99,7 @@ function setup(rows = [row], { installUI = false, pageLimit = Infinity } = {}) {
         document,
         window: { location: { protocol: 'https:', hostname: 'example.invalid' }, addEventListener() {} },
         console: { error() {}, warn() {} },
-        L: { map: () => map, tileLayer: layer, layerGroup: layer },
+        L: { map: () => map, tileLayer: (url, options) => ({ ...layer(), url, options }), layerGroup: layer },
         supabase: { createClient: () => ({
             auth: { async getSession() { authChecks++; return { data: { session } }; } },
             from: () => ({
@@ -127,6 +129,21 @@ function setup(rows = [row], { installUI = false, pageLimit = Infinity } = {}) {
         } }); }
     };
 }
+
+test('anonymous maps use real relief tiles within their native zoom range', () => {
+    const app = setup();
+    const raster = app.run('rasterBasemap');
+    assert.equal(raster.url, 'https://tiles.openfreemap.org/natural_earth/ne2sr/{z}/{x}/{y}.png');
+    assert.equal(raster.options.maxNativeZoom, 6);
+    assert.equal(raster.options.maxZoom, 18);
+    assert.equal(app.view('basemap-label').textContent, 'Natural Earth · 地形');
+});
+
+test('configured CARTO maps keep Dark and encode the public key', () => {
+    const app = setup([], { cartoKey: 'test&only' });
+    assert.match(app.run('rasterBasemap.url'), /cartocdn\.com\/dark_all\/.*\?key=test%26only$/);
+    assert.equal(app.view('basemap-label').textContent, 'CartoDB Dark');
+});
 
 test('deferred local scripts initialize auth and controls once', async () => {
     const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');

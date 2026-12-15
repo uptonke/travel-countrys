@@ -919,7 +919,19 @@ function syncSubmitButtonUI() {
 // ==========================================
 const mapMain = L.map('map-main', { zoomControl: true }).setView([25, 0], 2);
 mapMain.zoomControl.setPosition('topright');
-const cartoBasemap = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution:'&copy; OSM', minZoom:2, maxZoom:18 }).addTo(mapMain);
+// CARTO serves a key-required image with HTTP 200 on anonymous requests.
+// Only use it with a browser-public, origin-restricted Basemaps key.
+const cartoKey = document.querySelector('meta[name="carto-basemaps-key"]')?.content.trim();
+const rasterBasemap = cartoKey
+    ? L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?key=' + encodeURIComponent(cartoKey), {
+        attribution: '&copy; OpenStreetMap contributors, &copy; CARTO', minZoom: 2, maxZoom: 18
+    })
+    : L.tileLayer('https://tiles.openfreemap.org/natural_earth/ne2sr/{z}/{x}/{y}.png', {
+        attribution: 'OpenFreeMap · Natural Earth', className: 'natural-earth',
+        minZoom: 2, maxNativeZoom: 6, maxZoom: 18
+    });
+rasterBasemap.addTo(mapMain);
+document.getElementById('basemap-label').textContent = cartoKey ? 'CartoDB Dark' : 'Natural Earth · 地形';
 const countryLayerGroup = L.layerGroup().addTo(mapMain);
 const regionLayerGroup = L.layerGroup();
 let heatLayerGroup = null;
