@@ -22,39 +22,81 @@
         document.head.appendChild(link);
     }
 
+    const TIMEOUT_MS = 15000;
+
     function ensureScript(src, readyCheck) {
         if (readyCheck()) return Promise.resolve();
         return new Promise((resolve, reject) => {
             const existing = [...document.scripts].find(script => script.src === src);
-            if (existing) {
-                existing.addEventListener('load', resolve, { once: true });
-                existing.addEventListener('error', () => reject(new Error('Failed to load ' + src)), { once: true });
-                return;
+            const script = existing || document.createElement('script');
+            const timer = setTimeout(failed, TIMEOUT_MS);
+            function cleanup() {
+                clearTimeout(timer);
+                script.removeEventListener('load', loaded);
+                script.removeEventListener('error', failed);
             }
-            const script = document.createElement('script');
-            script.src = src;
-            script.async = true;
-            script.onload = resolve;
-            script.onerror = () => reject(new Error('Failed to load ' + src));
-            document.head.appendChild(script);
+            function loaded() {
+                cleanup();
+                if (readyCheck()) resolve();
+                else reject(new Error('Missing API from ' + src));
+            }
+            function failed() {
+                cleanup();
+                reject(new Error('Failed to load ' + src));
+            }
+            script.addEventListener('load', loaded);
+            script.addEventListener('error', failed);
+            if (!existing) {
+                script.src = src;
+                document.head.appendChild(script);
+            }
         });
     }
 
-    function removeRasterBasemaps() {
-        const layersToRemove = [];
-        mapMain.eachLayer(layer => {
-            if (!(layer instanceof L.TileLayer)) return;
-            const url = String(layer._url || '');
-            if (url.includes('cartocdn.com') || url.includes('tile.openstreetmap.org')) {
-                layersToRemove.push(layer);
+    function waitForLoad(gl) {
+        return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => failed(new Error('Basemap timed out')), TIMEOUT_MS);
+            function cleanup() {
+                clearTimeout(timer);
+                gl.off('load', loaded);
+                gl.off('error', failed);
+                gl.off('webglcontextlost', failed);
             }
+            function loaded() {
+                cleanup();
+                resolve();
+            }
+            function failed(event) {
+                cleanup();
+                reject(event.error || event);
+            }
+            gl.on('load', loaded);
+            gl.on('error', failed);
+            gl.on('webglcontextlost', failed);
         });
-        layersToRemove.forEach(layer => mapMain.removeLayer(layer));
+    }
 
-        const tilePane = mapMain.getPane('tilePane');
-        if (tilePane) {
-            tilePane.style.filter = '';
-            tilePane.style.background = '#10151d';
+    // Each candidate has its own first rendered frame, including on style changes.
+    // Keep the working layer visible underneath until MapLibre fires load.
+    async function loadBasemap(styleName) {
+        const layer = L.maplibreGL({ style: STYLE_URLS[styleName] });
+        try {
+            layer.addTo(mapMain);
+            layer.getContainer().style.visibility = 'hidden';
+            await waitForLoad(layer.getMaplibreMap());
+            layer.getContainer().style.visibility = '';
+            return layer;
+        } catch (error) {
+            if (mapMain.hasLayer(layer)) {
+                // Leaflet registers getEvents before onAdd. If new Map throws,
+                // bridge onRemove would call remove() on a missing GL map,
+                // preventing Leaflet from detaching its zoom/move handlers.
+                if (!layer.getMaplibreMap()) {
+                    layer.onRemove = () => layer.getContainer()?.remove();
+                }
+                mapMain.removeLayer(layer);
+            }
+            throw error;
         }
     }
 
@@ -129,34 +171,39 @@
         return;
     }
 
-    removeRasterBasemaps();
+    let currentStyle = getSavedStyle();
+    let vectorLayer;
+    try {
+        vectorLayer = await loadBasemap(currentStyle);
+    } catch (error) {
+        console.warn('Keeping CartoDB:', error);
+        return;
+    }
+    mapMain.removeLayer(cartoBasemap);
+    updateHeader(currentStyle);
     injectControlStyle();
 
-    let currentStyle = getSavedStyle();
-    let vectorLayer = L.maplibreGL({
-        style: STYLE_URLS[currentStyle]
-    }).addTo(mapMain);
-
-    updateHeader(currentStyle);
-
-    function setBasemap(styleName) {
-        const nextStyle = normalizeStyle(styleName);
-        currentStyle = nextStyle;
-        saveStyle(nextStyle);
-        updateHeader(nextStyle);
-
-        const glMap = vectorLayer?.getMaplibreMap?.();
-        if (glMap && typeof glMap.setStyle === 'function') {
-            glMap.setStyle(STYLE_URLS[nextStyle]);
-        } else {
-            if (vectorLayer && mapMain.hasLayer(vectorLayer)) mapMain.removeLayer(vectorLayer);
-            vectorLayer = L.maplibreGL({ style: STYLE_URLS[nextStyle] }).addTo(mapMain);
+    async function setBasemap(nextStyle) {
+        if (nextStyle === currentStyle) return;
+        const buttons = document.querySelectorAll('.openfreemap-switcher [data-basemap-style]');
+        buttons.forEach(button => { button.disabled = true; });
+        try {
+            const nextLayer = await loadBasemap(nextStyle);
+            mapMain.removeLayer(vectorLayer);
+            vectorLayer = nextLayer;
+            currentStyle = nextStyle;
+            saveStyle(nextStyle);
+            updateHeader(nextStyle);
+            buttons.forEach(button => {
+                const active = button.dataset.basemapStyle === nextStyle;
+                button.setAttribute('aria-pressed', String(active));
+                button.classList.toggle('is-active', active);
+            });
+        } catch (error) {
+            console.warn('Keeping ' + currentStyle + ':', error);
+        } finally {
+            buttons.forEach(button => { button.disabled = false; });
         }
-
-        document.querySelectorAll('.openfreemap-switcher [data-basemap-style]').forEach(button => {
-            button.setAttribute('aria-pressed', String(button.dataset.basemapStyle === nextStyle));
-            button.classList.toggle('is-active', button.dataset.basemapStyle === nextStyle);
-        });
     }
 
     const BasemapSwitcher = L.Control.extend({

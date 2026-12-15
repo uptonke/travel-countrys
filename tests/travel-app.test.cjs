@@ -284,3 +284,4 @@ test('country drill-down respects the selected year and mode legends are exclusi
 });
 
 require('./atlas-layout.cjs');
+require('./basemap.cjs');
