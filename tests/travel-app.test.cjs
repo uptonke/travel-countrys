@@ -255,3 +255,32 @@ test('calendar dates survive local time zone changes and display names are escap
     assert.equal(app.run('dateOnly("2026-02-31")'), '');
     assert.equal(app.run('escapeHTML("A & B")'), 'A &amp; B');
 });
+
+test('closing an edit releases the old record and restores the opener', async () => {
+    const app = setup();
+    await app.run('initApp()');
+    let focused = false;
+    app.document.activeElement = { isConnected: true, focus() { focused = true; } };
+    app.run("editLocation(42); closeSheet('compose')");
+    assert.equal(focused, true);
+    app.run('openComposeSheet()');
+    assert.equal(app.run('editingId'), null);
+    assert.equal(app.dbCalls.length, 1);
+    assert.match(app.view('boundary-status').textContent, /失敗/);
+});
+
+test('country drill-down respects the selected year and mode legends are exclusive', async () => {
+    const app = setup([row, { ...row, id: 43, date_start: '2025-01-01', date_end: '2025-01-02' }]);
+    await app.run('initApp()');
+    app.view('filter-year').value = '2025';
+    assert.equal(app.run("getCountryLocations('Japan').length"), 1);
+    assert.equal(app.run("getCountryLocations('Japan')[0].id"), 43);
+    for (const mode of ['country', 'region', 'heat']) {
+        app.run("updateMapModeLabel('" + mode + "')");
+        for (const key of ['country', 'region', 'heat']) {
+            assert.equal(app.view('legend-' + key).hidden, key !== mode);
+        }
+    }
+});
+
+require('./atlas-layout.cjs');

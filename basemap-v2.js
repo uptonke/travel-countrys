@@ -76,16 +76,7 @@
 
     function updateHeader(styleName) {
         const label = styleName === 'positron' ? 'Positron' : 'Dark';
-        document.querySelectorAll('#section-map span, .map-container span').forEach(node => {
-            const text = (node.textContent || '').trim();
-            if (
-                text === 'OpenStreetMap · CartoDB Dark' ||
-                text === 'OpenStreetMap · Dark' ||
-                text.startsWith('OpenFreeMap ·')
-            ) {
-                node.textContent = 'OpenFreeMap · ' + label;
-            }
-        });
+        document.getElementById('basemap-label').textContent = 'OpenFreeMap · ' + label;
     }
 
     function injectControlStyle() {
@@ -111,7 +102,7 @@
                 background:transparent;
                 color:#9aa6b8;
                 min-width:64px;
-                min-height:34px;
+                min-height:44px;
                 padding:7px 10px;
                 font:700 11px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
                 cursor:pointer;
@@ -163,6 +154,7 @@
         }
 
         document.querySelectorAll('.openfreemap-switcher [data-basemap-style]').forEach(button => {
+            button.setAttribute('aria-pressed', String(button.dataset.basemapStyle === nextStyle));
             button.classList.toggle('is-active', button.dataset.basemapStyle === nextStyle);
         });
     }
@@ -183,6 +175,7 @@
                 button.type = 'button';
                 button.dataset.basemapStyle = value;
                 button.textContent = label;
+                button.setAttribute('aria-pressed', String(value === currentStyle));
                 button.classList.toggle('is-active', value === currentStyle);
                 button.addEventListener('click', event => {
                     event.preventDefault();

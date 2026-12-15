@@ -77,10 +77,14 @@ async function loadWorldBoundaries() {
     if (worldGeoJSON) return;
     try {
         const boundaries = await fetchJSON(WORLD_BOUNDARIES_URL);
-        if (!Array.isArray(boundaries?.features)) throw new Error('Invalid country boundaries');
+        if (!Array.isArray(boundaries?.features) || !boundaries.features.length) throw new Error('Invalid country boundaries');
         worldGeoJSON = boundaries;
+        document.getElementById('boundary-status').textContent = '';
         renderMapCountries(getFilteredLocations(), { drawLayer: currentMode === 'country' });
     } catch (error) {
+        document.getElementById('boundary-status').textContent = '國界載入失敗，可切換據點或重新整理。';
+        document.getElementById('explore-percent').textContent = '—';
+        document.getElementById('explore-area').textContent = '國界資料暫時無法使用';
         console.warn('世界地圖載入失敗:', error);
     }
 }
@@ -91,8 +95,10 @@ async function initApp() {
     const boundaries = loadWorldBoundaries();
     try {
         locations = await readTravelLogs();
+        document.getElementById('records-status').textContent = '';
         renderAll();
     } catch (error) {
+        document.getElementById('records-status').textContent = '紀錄讀取失敗，請重新整理。';
         console.error('Supabase 讀取失敗:', error);
         showToast('旅遊紀錄讀取失敗，請重新整理後再試。', 'error', 3600);
     } finally {
@@ -235,7 +241,7 @@ const UI_TEXT = {
         aiLoading: '🧠 神經網絡演算中...'
     },
     modal: {
-        aiTitle: 'AI 戰略預測分析',
+        aiTitle: 'AI 旅行建議',
         aiClose: '關閉',
         confirmDeleteTitle: '刪除這筆旅遊紀錄？',
         confirmDeleteMessage: '刪除後不會自動復原。',
@@ -254,7 +260,7 @@ const UI_TEXT = {
         deleteDone: '已刪除這筆旅遊紀錄。'
     },
     ai: {
-        header: '🤖 [AI 戰略預測分析]',
+        header: '🤖 [AI 旅行建議]',
         analysis: '🔍 偏好解析：',
         target: '🎯 建議空降座標：',
         reason: '📝 戰略理由：'
@@ -319,14 +325,18 @@ function buildCountrySummaryHeroHTML(countryName, stat, cityCount, totalDaysAll)
 
 
 function getCountryLocations(countryName) {
-    return locations.filter(loc => formatPlaceName(loc.country || '') === formatPlaceName(countryName || ''));
+    return getFilteredLocations().filter(loc => formatPlaceName(loc.country || '') === formatPlaceName(countryName || ''));
+}
+
+function mapMotion() {
+    return { animate: !document.body.classList.contains('reduced-motion'), duration: 1.1 };
 }
 
 function focusMapOnLocation(loc) {
     if (!hasCoordinates(loc)) return;
     switchMode('region');
     mapMain.addLayer(regionLayerGroup);
-    mapMain.flyTo([loc.lat, loc.lng], 6, { duration: 1.1 });
+    mapMain.flyTo([loc.lat, loc.lng], 6, mapMotion());
 }
 
 function focusMapOnCountry(countryName) {
@@ -337,12 +347,12 @@ function focusMapOnCountry(countryName) {
     mapMain.addLayer(regionLayerGroup);
 
     if (matching.length === 1) {
-        mapMain.flyTo([matching[0].lat, matching[0].lng], 5, { duration: 1.1 });
+        mapMain.flyTo([matching[0].lat, matching[0].lng], 5, mapMotion());
         return;
     }
 
     const bounds = L.latLngBounds(matching.map(loc => [loc.lat, loc.lng]));
-    mapMain.fitBounds(bounds.pad(0.32), { animate: true, duration: 1.1 });
+    mapMain.fitBounds(bounds.pad(0.32), mapMotion());
 }
 
 function buildLogDetailHTML(loc) {
@@ -545,6 +555,14 @@ function showToast(message, type = 'info', duration = 2600) {
     }, duration);
 }
 
+let modalOpener;
+function syncOverlayFocus() {
+    const modalOpen = Boolean(resolveAppModal);
+    const blocked = modalOpen || Boolean(appShellState.openSheet);
+    document.querySelectorAll('.page-wrapper, .bottom-tabbar').forEach(node => { node.inert = blocked; });
+    Object.values(sheetRegistry).forEach(node => { if (node) node.inert = modalOpen; });
+}
+
 function closeAppModal(confirmed = false) {
     if (!appModal) return;
     const resolve = resolveAppModal;
@@ -552,13 +570,20 @@ function closeAppModal(confirmed = false) {
     appModal.classList.remove('is-open');
     appModal.setAttribute('aria-hidden', 'true');
     appModalActions.innerHTML = '';
-    resolve?.(confirmed);
+    if (resolve) {
+        syncOverlayFocus();
+        modalOpener?.focus({ preventScroll: true });
+        modalOpener = null;
+        resolve(confirmed);
+    }
 }
 
 function openAppModal({ title = '提示', message = '', actions = [] }, resolve) {
     if (!appModal) { resolve(false); return; }
     closeAppModal();
+    modalOpener = document.activeElement;
     resolveAppModal = resolve;
+    syncOverlayFocus();
 
     appModalTitle.textContent = title;
     appModalBody.textContent = message;
@@ -575,6 +600,7 @@ function openAppModal({ title = '提示', message = '', actions = [] }, resolve)
 
     appModal.classList.add('is-open');
     appModal.setAttribute('aria-hidden', 'false');
+    appModalClose?.focus();
 }
 
 function showMessageModal({ title = '提示', message = '', confirmText = '知道了' }) {
@@ -627,6 +653,7 @@ appModalBackdrop?.addEventListener('click', () => closeAppModal());
 
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && appModal?.classList.contains('is-open')) {
+        e.stopPropagation();
         closeAppModal();
     }
 });
@@ -742,7 +769,7 @@ function getAnnualChartConfig(labels, dataCounts, dataDays, cumulativeCountries)
             datasets: [
                 {
                     type: 'bar',
-                    label: '出征次數',
+                    label: '旅行次數',
                     data: dataCounts,
                     backgroundColor: 'rgba(86, 184, 255, 0.78)',
                     hoverBackgroundColor: 'rgba(106, 198, 255, 0.92)',
@@ -899,6 +926,11 @@ let heatLayerGroup = null;
 
 
 function updateMapModeLabel(mode = currentMode) {
+    for (const key of ['country', 'region', 'heat']) {
+        document.getElementById('btn-mode-' + key)?.setAttribute('aria-pressed', String(mode === key));
+        const legend = document.getElementById('legend-' + key);
+        if (legend) legend.hidden = key !== mode;
+    }
     const modeLabel = document.getElementById('map-mode-label');
     if (!modeLabel) return;
     const mapModeText = {
@@ -1031,10 +1063,7 @@ function renderChart(filteredLocs = locations) {
     const barCanvas = document.getElementById('annualChart');
     const pieCanvas = document.getElementById('continentPieChart');
     if (!barCanvas || !pieCanvas) return;
-    if (typeof Chart === 'undefined') {
-        console.warn('Chart.js 未載入，略過圖表渲染。');
-        return;
-    }
+
 
     const yearCounts = {};
     const yearDays = {};
@@ -1063,7 +1092,16 @@ function renderChart(filteredLocs = locations) {
         return new Set(locsUp.map(l => (l.country || '').toLowerCase())).size;
     });
 
+    const annualText = document.getElementById('annualChart-text');
+    const continentText = document.getElementById('continentPieChart-text');
+    annualText.textContent = labels.map((year, i) =>
+        `${year} 年 · ${dataCounts[i]} 筆 · ${dataDays[i]} 天 · 累計 ${cumulativeCountries[i]} 國`
+    ).join('\n') || '無年度資料';
+    continentText.textContent = Object.entries(continentCounts).map(([key, count]) =>
+        `${getContinentLabel(key)} · ${count} 筆`
+    ).join('\n') || '無洲別資料';
     try {
+        if (typeof Chart === 'undefined') throw new Error('Chart.js 未載入');
         updateTravelChart('annual', barCanvas,
             getAnnualChartConfig(labels, dataCounts, dataDays, cumulativeCountries)
         );
@@ -1072,6 +1110,10 @@ function renderChart(filteredLocs = locations) {
             getContinentChartConfig(continentCounts)
         );
     } catch (error) {
+        for (const item of [annualText, continentText]) {
+            item.closest('details').open = true;
+            item.textContent = '圖表無法顯示，以下為統計數據。\n' + item.textContent;
+        }
         console.error('圖表渲染失敗:', error);
     }
 }
@@ -1144,7 +1186,7 @@ function renderUI(filteredLocations = getFilteredLocations()) {
             <article class="country-hero-card country-hero-card--empty">
                 <div class="country-hero-kicker">Primary Destination</div>
                 <div class="country-hero-name">尚未建立旅遊摘要</div>
-                <div class="country-hero-meta">新增幾筆旅程後，這裡會自動顯示你的主戰區。</div>
+                <div class="country-hero-meta">新增幾筆旅程後，這裡會自動顯示你的主要目的地。</div>
             </article>
         `;
     }
@@ -1230,7 +1272,7 @@ function renderUI(filteredLocations = getFilteredLocations()) {
             const rows = entries.map(loc => {
                 const days = calculateDays(loc.dateStart, loc.dateEnd);
                 return `
-                    <article class="log-item ${editingId === loc.id ? 'editing' : ''}" data-open-log-detail="${loc.id}" tabindex="0" role="button" aria-label="查看 ${escapeHTML(formatPlaceName(loc.region))} 詳情">
+                    <article class="log-item ${editingId === loc.id ? 'editing' : ''}" data-open-log-detail="${loc.id}">
                         ${buildLogItemHTML(loc, days)}
                     </article>
                 `;
@@ -1489,7 +1531,7 @@ trackerForm.addEventListener('submit', async function(event) {
     syncSubmitButtonUI();
     if (appShellState.openSheet === 'compose') closeSheet('compose');
     renderAll();
-    if (hasCoordinates(saved)) mapMain.flyTo([saved.lat, saved.lng], currentMode === 'country' ? 4 : 6);
+    if (hasCoordinates(saved)) mapMain.flyTo([saved.lat, saved.lng], currentMode === 'country' ? 4 : 6, mapMotion());
 });
 
 function editLocation(id) {
@@ -1506,7 +1548,6 @@ function editLocation(id) {
     rankInput.value = loc.ranking ?? '';
     editingId = id;
     syncSubmitButtonUI();
-    renderUI();
     openComposeSheet();
 }
 
@@ -1515,7 +1556,6 @@ function cancelEdit() {
     editingId = null;
     trackerForm.reset();
     syncSubmitButtonUI();
-    renderUI();
 }
 
 async function deleteLocation(id) {
@@ -1563,6 +1603,7 @@ async function importData(event) {
         imported.forEach(log => merged.set(log.id, log));
         locations = [...merged.values()];
         locations = await readTravelLogs();
+        document.getElementById('records-status').textContent = '';
         showToast('成功匯入 ' + imported.length + ' 筆旅程。', 'success', 3000);
     } catch (error) {
         if (saved) {
@@ -1678,6 +1719,7 @@ async function checkAuth() {
         console.warn('Session check failed:', error);
     }
     document.getElementById('login-overlay').style.display = 'flex';
+    document.getElementById('login-email')?.focus();
 }
 
 async function handleLogin(e) {
@@ -1709,13 +1751,14 @@ async function handleLogout() {
 }
 
 function hideLoginOverlay() {
+    syncOverlayFocus();
     const overlay = document.getElementById('login-overlay');
     overlay.style.opacity = '0';
     setTimeout(() => { overlay.style.display = 'none'; }, 300);
 }
 document.getElementById('loginForm')?.addEventListener('submit', handleLogin);
 
-document.getElementById('cancel-edit-btn')?.addEventListener('click', cancelEdit);
+
 
 document.getElementById('btn-mode-country')?.addEventListener('click', () => switchMode('country'));
 document.getElementById('btn-mode-region')?.addEventListener('click', () => switchMode('region'));
@@ -1805,7 +1848,9 @@ function syncFilterShortcutState() {
     const currentSort = document.getElementById('sort-by')?.value || 'date';
 
     document.querySelectorAll('[data-filter-continent]').forEach(btn => {
-        btn.classList.toggle('is-active', btn.getAttribute('data-filter-continent') === currentContinent);
+        const active = btn.getAttribute('data-filter-continent') === currentContinent;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', String(active));
     });
     document.querySelectorAll('[data-filter-sort]').forEach(btn => {
         btn.classList.toggle('is-active', btn.getAttribute('data-filter-sort') === currentSort);
@@ -1829,6 +1874,7 @@ function resetFilters() {
 
 function openSheet(name) {
     const targetSheet = sheetRegistry[name];
+    if (!appShellState.openSheet) appShellState.opener = document.activeElement;
     if (!targetSheet) return;
 
     Object.entries(sheetRegistry).forEach(([key, sheet]) => {
@@ -1838,13 +1884,21 @@ function openSheet(name) {
     });
 
     appShellState.openSheet = name;
+    syncOverlayFocus();
+    const initial = { compose: regionInput, filters: document.getElementById('search-log'),
+        detail: targetSheet.querySelector('[data-close-sheet]') };
+    initial[name]?.focus({ preventScroll: true });
     document.body.classList.add('has-sheet');
     sheetBackdrop?.classList.add('is-visible');
     sheetBackdrop?.setAttribute('aria-hidden', 'false');
 }
 
 function closeSheet(name = appShellState.openSheet) {
-    if (name === 'compose') closePlaceSearch();
+    if (name === 'compose') {
+        if (travelWritePending) return;
+        closePlaceSearch();
+        if (editingId !== null) cancelEdit();
+    }
     if (name && sheetRegistry[name]) {
         sheetRegistry[name].classList.remove('is-open');
         sheetRegistry[name].setAttribute('aria-hidden', 'true');
@@ -1858,6 +1912,11 @@ function closeSheet(name = appShellState.openSheet) {
     }
 
     appShellState.openSheet = null;
+    syncOverlayFocus();
+    const opener = appShellState.opener;
+    appShellState.opener = null;
+    if (opener?.isConnected && opener !== document.body) opener.focus({ preventScroll: true });
+    else document.getElementById('topbar-open-compose')?.focus({ preventScroll: true });
     document.body.classList.remove('has-sheet');
     sheetBackdrop?.classList.remove('is-visible');
     sheetBackdrop?.setAttribute('aria-hidden', 'true');
@@ -1866,12 +1925,10 @@ function closeSheet(name = appShellState.openSheet) {
 function openComposeSheet() {
     updateComposeHeader();
     openSheet('compose');
-    setTimeout(() => regionInput?.focus(), 180);
 }
 
 function openFilterSheet() {
     openSheet('filters');
-    setTimeout(() => document.getElementById('search-log')?.focus(), 180);
 }
 
 function openDetailDrawer({ kicker, title, subtitle, html, context }) {
@@ -1893,7 +1950,7 @@ function refreshDetailDrawer() {
         openDetailDrawer({
             kicker: 'Travel Record',
             title: '<span class="panel-title-icon">🧭</span> 旅程詳情',
-            subtitle: '像 Apple Maps 一樣，先看單筆紀錄的核心資訊，再決定下一步。',
+            subtitle: '查看停留日期、排名與地圖位置。',
             html: buildLogDetailHTML(loc),
             context
         });
@@ -1905,7 +1962,7 @@ function refreshDetailDrawer() {
         openDetailDrawer({
             kicker: 'Country Detail',
             title: '<span class="panel-title-icon">🌐</span> 國家摘要',
-            subtitle: '把國家摘要做成第二層 drawer：先看總覽，再點單筆旅程。',
+            subtitle: '僅包含目前篩選範圍內的旅程。',
             html: buildCountryDetailHTML(context.country),
             context
         });
@@ -1918,7 +1975,7 @@ function openLogDetail(id) {
     openDetailDrawer({
         kicker: 'Travel Record',
         title: '<span class="panel-title-icon">🧭</span> 旅程詳情',
-        subtitle: '像 Apple Maps 一樣，先看單筆紀錄的核心資訊，再決定下一步。',
+        subtitle: '查看停留日期、排名與地圖位置。',
         html: buildLogDetailHTML(loc),
         context: { type: 'log', id }
     });
@@ -1929,7 +1986,7 @@ function openCountryDetail(countryName) {
     openDetailDrawer({
         kicker: 'Country Detail',
         title: '<span class="panel-title-icon">🌐</span> 國家摘要',
-        subtitle: '把國家摘要做成第二層 drawer：先看總覽，再點單筆旅程。',
+        subtitle: '僅包含目前篩選範圍內的旅程。',
         html: buildCountryDetailHTML(countryName),
         context: { type: 'country', country: formatPlaceName(countryName) }
     });
@@ -1968,6 +2025,10 @@ function handleSheetTriggers() {
 
         if (action === 'focus-log') {
             const loc = locations.find(item => item.id === id);
+            if (loc && !getFilteredLocations().includes(loc)) {
+                showToast('此旅程不在篩選範圍內，請先清除篩選。', 'warning');
+                return;
+            }
             if (loc) { focusMapOnLocation(loc); closeSheet('detail'); scrollToSection('section-map'); }
             return;
         }
@@ -2001,6 +2062,7 @@ function handleSheetTriggers() {
 
     const bindEnterToDetail = (selector, opener) => {
         document.querySelector(selector)?.addEventListener('keydown', (e) => {
+            if (e.target.closest('button, input, select, a')) return;
             if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('[data-open-country-detail], [data-open-log-detail]')) {
                 e.preventDefault();
                 const target = e.target.closest('[data-open-country-detail], [data-open-log-detail]');
@@ -2042,13 +2104,18 @@ function scrollToSection(targetId) {
     const section = document.getElementById(targetId);
     if (!section) return;
 
-    const topOffset = window.innerWidth <= 720 ? 72 : 88;
+    const topOffset = 12;
     const top = section.getBoundingClientRect().top + window.scrollY - topOffset;
     window.scrollTo({ top, behavior: document.body.classList.contains('reduced-motion') ? 'auto' : 'smooth' });
 }
 
 function setActiveTab(targetId) {
-    bottomTabs.forEach(btn => btn.classList.toggle('is-active', btn.dataset.target === targetId));
+    bottomTabs.forEach(btn => {
+        const active = btn.dataset.target === targetId;
+        btn.classList.toggle('is-active', active);
+        if (active) btn.setAttribute('aria-current', 'location');
+        else btn.removeAttribute('aria-current');
+    });
     appShellState.activeSection = targetId;
 }
 
@@ -2061,22 +2128,18 @@ function initBottomTabs() {
         });
     });
 
-    if (!('IntersectionObserver' in window) || scrollSections.length === 0) return;
-
-    const observer = new IntersectionObserver((entries) => {
-        const visible = entries
-            .filter(entry => entry.isIntersecting)
-            .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-
-        if (visible?.target?.id) {
-            setActiveTab(visible.target.id);
-        }
-    }, {
-        rootMargin: '-18% 0px -45% 0px',
-        threshold: [0.2, 0.4, 0.6]
-    });
-
-    scrollSections.forEach(section => observer.observe(section));
+    if (!bottomTabs.length) return;
+    function syncSection() {
+        const nearEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+        const current = nearEnd ? scrollSections.at(-1) :
+            scrollSections.findLast(section => section.getBoundingClientRect().top <= window.innerHeight * 0.25);
+        const id = current?.id || 'section-map';
+        if (appShellState.activeSection !== id) setActiveTab(id);
+    }
+    setActiveTab('section-map');
+    window.addEventListener('scroll', syncSection, { passive: true });
+    window.addEventListener('resize', syncSection);
+    syncSection();
 }
 
 function updateHeroMetrics(filteredLocations = getFilteredLocations()) {
@@ -2102,9 +2165,12 @@ function updateActiveFilterSummary(filteredLocations = getFilteredLocations()) {
     const filterContinent = document.getElementById('filter-continent')?.value || 'all';
     const sortBy = document.getElementById('sort-by')?.value || 'date';
 
+    const active = searchKeyword || filterYear !== 'all' || filterContinent !== 'all';
+    document.getElementById('map-scope').textContent = active ? '已篩選 · ' + filteredLocations.length + ' 筆' : '全部旅程';
+    document.getElementById('topbar-open-filters').textContent = active ? '已篩選' : '篩選';
     const chips = [
         `<span class="filter-chip"><span>顯示</span><strong>${filteredLocations.length}</strong><span>筆</span></span>`,
-        `<span class="filter-chip"><span>排序</span><strong>${sortBy === 'rank' ? 'Vibe 排名' : '出征日期'}</strong></span>`
+        `<span class="filter-chip"><span>排序</span><strong>${sortBy === 'rank' ? 'Vibe 排名' : '旅行日期'}</strong></span>`
     ];
 
     if (searchKeyword) {
@@ -2162,7 +2228,7 @@ function updateChartInsights(filteredLocs = locations) {
     if (continentEntries.length) {
         const [continent, count] = continentEntries[0];
         const share = ((count / filteredLocs.length) * 100).toFixed(0);
-        continentEl.textContent = `${continentLabelMap[continent] || continent} 目前占 ${share}% ，是你的主戰區。`;
+        continentEl.textContent = `${continentLabelMap[continent] || continent} 目前占 ${share}% ，是你的主要目的地。`;
         if (continentBadge) continentBadge.textContent = `${share}% ${continentLabelMap[continent] || continent}`;
     } else {
         continentEl.textContent = '目前沒有足夠地區資料可形成洲別結構。';
@@ -2199,6 +2265,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initBottomTabs();
     updateComposeHeader();
     syncFilterShortcutState();
+    updateMapModeLabel();
     updateActiveFilterSummary([]);
     checkAuth();
 }, { once: true });

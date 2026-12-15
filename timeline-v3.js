@@ -163,7 +163,7 @@
         hud.querySelector('.timeline-hud-place').textContent = flag + ' ' + place;
         hud.querySelector('.timeline-hud-date').textContent = timelineDateLabel(loc) + ' · ' + formatPlaceName(loc.country);
         hud.querySelector('.timeline-hud-count').textContent = (index + 1) + ' / ' + total;
-        const overall = total <= 1 ? 1 : clamp((index + fraction) / (total - 1), 0, 1);
+        const overall = total <= 1 ? 1 : clamp((Math.max(0, index - 1) + fraction) / (total - 1), 0, 1);
         hud.querySelector('.timeline-hud-progress > span').style.width = (overall * 100).toFixed(1) + '%';
     }
 
@@ -274,6 +274,9 @@
         button?.classList.add('timeline-is-running');
         if (button) button.innerHTML = '■ 停止推演';
 
+        const stop = document.getElementById('stop-playback');
+        stop.hidden = false;
+        document.getElementById('map-main').scrollIntoView({ block: 'center' });
         switchMode('region');
         regionLayerGroup.clearLayers();
         const hud = ensureTimelineUI();
@@ -360,14 +363,15 @@
             } else if (run.cancelled) {
                 showToast('已停止軌跡推演。', 'info', 2200);
                 regionLayerGroup.clearLayers();
-                renderMapRegions();
+                renderMapRegions(getFilteredLocations());
             }
         } catch (error) {
             console.error('軌跡推演失敗:', error);
             showToast('軌跡推演失敗，請重新整理後再試。', 'error', 3400);
             regionLayerGroup.clearLayers();
-            renderMapRegions();
+            renderMapRegions(getFilteredLocations());
         } finally {
+            stop.hidden = true;
             activeTimelineRun = null;
             if (button) {
                 button.classList.remove('timeline-is-running');
@@ -377,5 +381,8 @@
         }
     }
 
+    document.getElementById('stop-playback')?.addEventListener('click', () => {
+        if (activeTimelineRun) activeTimelineRun.cancelled = true;
+    });
     document.getElementById('btn-timeline')?.addEventListener('click', playTimelineV3);
 })();
