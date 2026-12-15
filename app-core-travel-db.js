@@ -919,7 +919,7 @@ function syncSubmitButtonUI() {
 // ==========================================
 const mapMain = L.map('map-main', { zoomControl: true }).setView([25, 0], 2);
 mapMain.zoomControl.setPosition('topright');
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution:'&copy; OSM', minZoom:2, maxZoom:18 }).addTo(mapMain);
+const cartoBasemap = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution:'&copy; OSM', minZoom:2, maxZoom:18 }).addTo(mapMain);
 const countryLayerGroup = L.layerGroup().addTo(mapMain);
 const regionLayerGroup = L.layerGroup();
 let heatLayerGroup = null;
