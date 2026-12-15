@@ -163,7 +163,7 @@
         hud.querySelector('.timeline-hud-place').textContent = flag + ' ' + place;
         hud.querySelector('.timeline-hud-date').textContent = timelineDateLabel(loc) + ' · ' + formatPlaceName(loc.country);
         hud.querySelector('.timeline-hud-count').textContent = (index + 1) + ' / ' + total;
-        const overall = total <= 1 ? 1 : clamp((index + fraction) / (total - 1), 0, 1);
+        const overall = total <= 1 ? 1 : clamp((Math.max(0, index - 1) + fraction) / (total - 1), 0, 1);
         hud.querySelector('.timeline-hud-progress > span').style.width = (overall * 100).toFixed(1) + '%';
     }
 
@@ -360,13 +360,13 @@
             } else if (run.cancelled) {
                 showToast('已停止軌跡推演。', 'info', 2200);
                 regionLayerGroup.clearLayers();
-                renderMapRegions();
+                renderMapRegions(getFilteredLocations());
             }
         } catch (error) {
             console.error('軌跡推演失敗:', error);
             showToast('軌跡推演失敗，請重新整理後再試。', 'error', 3400);
             regionLayerGroup.clearLayers();
-            renderMapRegions();
+            renderMapRegions(getFilteredLocations());
         } finally {
             activeTimelineRun = null;
             if (button) {

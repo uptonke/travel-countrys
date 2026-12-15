@@ -77,10 +77,14 @@ async function loadWorldBoundaries() {
     if (worldGeoJSON) return;
     try {
         const boundaries = await fetchJSON(WORLD_BOUNDARIES_URL);
-        if (!Array.isArray(boundaries?.features)) throw new Error('Invalid country boundaries');
+        if (!Array.isArray(boundaries?.features) || !boundaries.features.length) throw new Error('Invalid country boundaries');
         worldGeoJSON = boundaries;
+        document.getElementById('boundary-status').textContent = '';
         renderMapCountries(getFilteredLocations(), { drawLayer: currentMode === 'country' });
     } catch (error) {
+        document.getElementById('boundary-status').textContent = '國界載入失敗，可切換據點或重新整理。';
+        document.getElementById('explore-percent').textContent = '—';
+        document.getElementById('explore-area').textContent = '國界資料暫時無法使用';
         console.warn('世界地圖載入失敗:', error);
     }
 }
@@ -91,8 +95,10 @@ async function initApp() {
     const boundaries = loadWorldBoundaries();
     try {
         locations = await readTravelLogs();
+        document.getElementById('records-status').textContent = '';
         renderAll();
     } catch (error) {
+        document.getElementById('records-status').textContent = '紀錄讀取失敗，請重新整理。';
         console.error('Supabase 讀取失敗:', error);
         showToast('旅遊紀錄讀取失敗，請重新整理後再試。', 'error', 3600);
     } finally {
@@ -319,7 +325,7 @@ function buildCountrySummaryHeroHTML(countryName, stat, cityCount, totalDaysAll)
 
 
 function getCountryLocations(countryName) {
-    return locations.filter(loc => formatPlaceName(loc.country || '') === formatPlaceName(countryName || ''));
+    return getFilteredLocations().filter(loc => formatPlaceName(loc.country || '') === formatPlaceName(countryName || ''));
 }
 
 function focusMapOnLocation(loc) {
@@ -1506,7 +1512,6 @@ function editLocation(id) {
     rankInput.value = loc.ranking ?? '';
     editingId = id;
     syncSubmitButtonUI();
-    renderUI();
     openComposeSheet();
 }
 
@@ -1515,7 +1520,6 @@ function cancelEdit() {
     editingId = null;
     trackerForm.reset();
     syncSubmitButtonUI();
-    renderUI();
 }
 
 async function deleteLocation(id) {
@@ -1563,6 +1567,7 @@ async function importData(event) {
         imported.forEach(log => merged.set(log.id, log));
         locations = [...merged.values()];
         locations = await readTravelLogs();
+        document.getElementById('records-status').textContent = '';
         showToast('成功匯入 ' + imported.length + ' 筆旅程。', 'success', 3000);
     } catch (error) {
         if (saved) {
@@ -1715,7 +1720,7 @@ function hideLoginOverlay() {
 }
 document.getElementById('loginForm')?.addEventListener('submit', handleLogin);
 
-document.getElementById('cancel-edit-btn')?.addEventListener('click', cancelEdit);
+
 
 document.getElementById('btn-mode-country')?.addEventListener('click', () => switchMode('country'));
 document.getElementById('btn-mode-region')?.addEventListener('click', () => switchMode('region'));
@@ -1844,7 +1849,11 @@ function openSheet(name) {
 }
 
 function closeSheet(name = appShellState.openSheet) {
-    if (name === 'compose') closePlaceSearch();
+    if (name === 'compose') {
+        if (travelWritePending) return;
+        closePlaceSearch();
+        if (editingId !== null) cancelEdit();
+    }
     if (name && sheetRegistry[name]) {
         sheetRegistry[name].classList.remove('is-open');
         sheetRegistry[name].setAttribute('aria-hidden', 'true');
@@ -1968,6 +1977,10 @@ function handleSheetTriggers() {
 
         if (action === 'focus-log') {
             const loc = locations.find(item => item.id === id);
+            if (loc && !getFilteredLocations().includes(loc)) {
+                showToast('此旅程不在篩選範圍內，請先清除篩選。', 'warning');
+                return;
+            }
             if (loc) { focusMapOnLocation(loc); closeSheet('detail'); scrollToSection('section-map'); }
             return;
         }
@@ -2001,6 +2014,7 @@ function handleSheetTriggers() {
 
     const bindEnterToDetail = (selector, opener) => {
         document.querySelector(selector)?.addEventListener('keydown', (e) => {
+            if (e.target.closest('button, input, select, a')) return;
             if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('[data-open-country-detail], [data-open-log-detail]')) {
                 e.preventDefault();
                 const target = e.target.closest('[data-open-country-detail], [data-open-log-detail]');
