@@ -274,6 +274,9 @@
         button?.classList.add('timeline-is-running');
         if (button) button.innerHTML = '■ 停止推演';
 
+        const stop = document.getElementById('stop-playback');
+        stop.hidden = false;
+        document.getElementById('map-main').scrollIntoView({ block: 'center' });
         switchMode('region');
         regionLayerGroup.clearLayers();
         const hud = ensureTimelineUI();
@@ -368,6 +371,7 @@
             regionLayerGroup.clearLayers();
             renderMapRegions(getFilteredLocations());
         } finally {
+            stop.hidden = true;
             activeTimelineRun = null;
             if (button) {
                 button.classList.remove('timeline-is-running');
@@ -377,5 +381,8 @@
         }
     }
 
+    document.getElementById('stop-playback')?.addEventListener('click', () => {
+        if (activeTimelineRun) activeTimelineRun.cancelled = true;
+    });
     document.getElementById('btn-timeline')?.addEventListener('click', playTimelineV3);
 })();

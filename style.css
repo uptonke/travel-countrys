@@ -653,8 +653,8 @@ input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.5); cur
 /* Log list */
 .log-list {
     list-style: none;
-    max-height: 620px;
-    overflow-y: auto;
+    max-height: none;
+    overflow: visible;
     padding: 0 0 0 1.2rem;
     margin-left: 0.2rem;
     position: relative;
@@ -2359,8 +2359,7 @@ body {
 .map-container,
 .stat-card,
 .chart-container,
-.app-modal-card,
-.bottom-tabbar {
+.app-modal-card {
     position: relative;
     overflow: hidden;
 }
@@ -3587,7 +3586,7 @@ body::after {
 }
 
 .chart-container {
-    height: 286px;
+    height: auto;
     border-radius: 28px;
     padding: 18px 18px 14px;
     box-shadow: none;
@@ -3632,7 +3631,7 @@ body::after {
 }
 
 .chart-canvas-wrap {
-    height: calc(100% - 56px);
+    height: 220px;
 }
 
 .bottom-tabbar {
@@ -3700,9 +3699,7 @@ body::after {
         flex: 1 1 calc(50% - 8px);
     }
 
-    .chart-container {
-        height: 270px;
-    }
+
 }
 
 @media (max-width: 560px) {
@@ -4073,3 +4070,77 @@ body::after {
 #filters-sheet {
     width: min(420px, calc(100vw - 32px)) !important;
 }
+
+/* Atlas layout */
+.page-wrapper { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
+.container { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.app-header { gap: 8px; margin: 0; }
+.hero-strip { display: block; background: transparent; padding: 0; border: 0; box-shadow: none; }
+.hero-strip::after { content: none; }
+.hero-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.hero-badge { min-width: 0; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; border-radius: 14px; background: #161d28; }
+.hero-badge strong { font-variant-numeric: tabular-nums; }
+.map-statusbar { padding: 6px 12px; border: 0; background: transparent; box-shadow: none; }
+.map-mode-label { margin: 0; order: 0; }
+.mode-pills { margin-left: auto; }
+#map-main { height: clamp(320px, calc(100svh - 405px), 740px); }
+#map-legend, #records-status, #boundary-status { font-size: 13px; line-height: 1.55; }
+#map-legend { padding: 10px 16px; color: var(--text-main); display: flex; gap: 6px 16px; flex-wrap: wrap; align-items: center; }
+#map-legend small { font-size: 12px; color: var(--text-sub); }
+#basemap-label { order: 1; margin-left: auto; }
+#legend-country:not([hidden]) { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+#legend-country span::before { content: ''; display: inline-block; width: 12px; height: 12px; margin-right: 5px; border-radius: 3px; background: #4ade80; border: 1px solid #ffffff50; }
+#legend-country span:nth-of-type(2)::before { background: #22c55e; }
+#legend-country span:nth-of-type(3)::before { background: #166534; }
+.heat-scale { display: inline-block; width: 88px; height: 10px; border-radius: 4px; background: linear-gradient(to right,blue,cyan,lime,yellow,red); }
+#records-status:not(:empty), #boundary-status:not(:empty) { padding: 6px 16px; color: #ffd37a; }
+#stop-playback { position: absolute; top: 90px; left: 50%; transform: translateX(-50%); z-index: 1050; padding: 10px; background: #161d28; color: white; border: 1px solid #77c8ff; border-radius: 12px; }
+#stop-playback[hidden], #ranking-toggle[hidden] { display: none; }
+.map-container #timeline-playback-hud { bottom: 100px; }
+.log-summary-shell { padding: 0 14px; border-radius: 16px; box-shadow: none; }
+.log-summary-shell[open] { padding-bottom: 14px; }
+.log-summary-shell summary, .chart-data summary { cursor: pointer; padding-block: 12px; color: #77c8ff; }
+.log-item-info, .chart-container, .chart-canvas-wrap, .log-year-group, .log-year-card { min-width: 0; }
+.log-item-place, .log-item-meta, .filter-chip, .chart-data p { overflow-wrap: anywhere; }
+.chart-data { font-size: 14px; line-height: 1.6; }
+.chart-data p { white-space: pre-line; color: var(--text-main); }
+#ranking-toggle { margin-top: 12px; }
+#city-ranking-list { scroll-margin-top: 12px; }
+.mode-pill, .action-group .action-btn, .sheet-close-btn, .filter-segment, #stop-playback, .inline-action-btn { min-height: 44px; }
+html { scroll-padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
+body :focus-visible { outline: 3px solid #77c8ff; outline-offset: 2px; }
+@media (max-width: 960px) {
+    .map-mode-label { display: none; }
+    #map-scope { margin-inline: auto; }
+    .map-statusbar { gap: 4px; padding: 6px 10px; }
+    .map-statusbar .mode-pills { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); }
+    .secondary-panel .chart-wrapper { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+    .container { gap: 10px; }
+    .topbar { flex-direction: row; align-items: center; gap: 6px; padding: 8px; }
+    .topbar .app-icon, .topbar .header-eyebrow { display: none; }
+    .topbar h1 { font-size: 19px; }
+    .topbar-actions { width: auto; gap: 6px; }
+    .topbar-btn { flex: none; padding-inline: 11px; white-space: nowrap; }
+    .hero-badge { flex-direction: column; padding: 6px 2px; gap: 2px; }
+    .map-container { border-radius: 20px; }
+    #map-legend { padding: 8px 12px; }
+    #legend-country { font-size: 12px; }
+    #map-main { height: clamp(300px, calc(100svh - 423px), 540px); }
+    .log-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .chart-canvas-wrap { height: 196px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+.city-ranking-shell{padding:6px 0 2px}
+.city-ranking-intro{color:var(--text-sub);font-size:12px;line-height:1.65;margin:0 2px 12px}
+.city-ranking-list{display:grid;gap:8px}
+.city-rank-card{width:100%;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.035);color:var(--text-main);border-radius:16px;padding:13px 14px;display:grid;grid-template-columns:48px 1fr 18px;align-items:center;gap:10px;text-align:left;cursor:pointer;font:inherit}
+.city-rank-number{font-family:"JetBrains Mono",monospace;font-size:15px;font-weight:700;color:var(--gold,#f5c842)}
+.city-rank-main{min-width:0;display:grid;gap:4px}
+.city-rank-place{font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.city-rank-meta{color:var(--text-sub);font-size:11px}
+.city-rank-chevron{color:var(--text-sub);font-size:22px}
+.city-ranking-empty{padding:18px;color:var(--text-sub);text-align:center;border:1px dashed rgba(255,255,255,.08);border-radius:14px}

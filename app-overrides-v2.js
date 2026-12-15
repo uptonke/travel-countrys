@@ -18,16 +18,10 @@
             const panel = document.createElement('details');
             panel.className = 'secondary-panel';
             panel.open = true;
-            panel.innerHTML = '<summary class="secondary-panel-summary"><span>Vibe 城市排名</span><span class="secondary-panel-hint">每座城市只出現一次</span></summary><div class="city-ranking-shell"><div class="city-ranking-intro">重複造訪會合併；排名採最新一次評價，並顯示造訪次數與累計天數。</div><div id="city-ranking-list" class="city-ranking-list"></div></div>';
-            insights.querySelector('.secondary-panel')?.before(panel) || insights.appendChild(panel);
+            panel.innerHTML = '<summary class="secondary-panel-summary"><span>Vibe 城市排名</span><span class="secondary-panel-hint">全部旅程</span></summary><div class="city-ranking-shell"><div class="city-ranking-intro">重複造訪會合併；排名採最新一次評價，並顯示造訪次數與累計天數。</div><div id="city-ranking-list" class="city-ranking-list"></div><button type="button" id="ranking-toggle" class="sheet-secondary-btn" aria-controls="city-ranking-list" aria-expanded="false" hidden>顯示全部</button></div>';
+            insights.appendChild(panel);
         }
 
-        if (!document.getElementById('city-ranking-style')) {
-            const style = document.createElement('style');
-            style.id = 'city-ranking-style';
-            style.textContent = '.city-ranking-shell{padding:6px 0 2px}.city-ranking-intro{color:var(--text-sub);font-size:12px;line-height:1.65;margin:0 2px 12px}.city-ranking-list{display:grid;gap:8px}.city-rank-card{width:100%;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.035);color:var(--text-main);border-radius:16px;padding:13px 14px;display:grid;grid-template-columns:48px 1fr 18px;align-items:center;gap:10px;text-align:left;cursor:pointer;font:inherit}.city-rank-number{font-family:"JetBrains Mono",monospace;font-size:15px;font-weight:700;color:var(--gold,#f5c842)}.city-rank-main{min-width:0;display:grid;gap:4px}.city-rank-place{font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.city-rank-meta{color:var(--text-sub);font-size:11px}.city-rank-chevron{color:var(--text-sub);font-size:22px}.city-ranking-empty{padding:18px;color:var(--text-sub);text-align:center;border:1px dashed rgba(255,255,255,.08);border-radius:14px}';
-            document.head.appendChild(style);
-        }
     }
 
     function cityKey(loc) {
@@ -65,15 +59,20 @@
             .sort((a,b) => (a.rank || 9999) - (b.rank || 9999) || b.totalDays - a.totalDays);
     }
 
+    let expanded = false;
     function renderCityRanking() {
         const root = document.getElementById('city-ranking-list');
         if (!root) return;
         const cities = cityRankingData(locations);
+        const toggle = document.getElementById('ranking-toggle');
+        toggle.hidden = cities.length <= 10;
+        toggle.textContent = expanded ? '只顯示前 10 名' : '顯示全部 ' + cities.length + ' 座城市';
+        toggle.setAttribute('aria-expanded', String(expanded));
         if (!cities.length) {
             root.innerHTML = '<div class="city-ranking-empty">目前沒有城市排名。</div>';
             return;
         }
-        root.innerHTML = cities.map(s => {
+        root.innerHTML = (expanded ? cities : cities.slice(0, 10)).map(s => {
             const l = s.latest;
             const rank = Number.isFinite(s.rank) ? '#' + s.rank : '—';
             return '<button type="button" class="city-rank-card" data-city-rank-log-id="' + l.id + '"><span class="city-rank-number">' + rank + '</span><span class="city-rank-main"><span class="city-rank-place">' + getFlag(l.country) + ' ' + escapeHTML(formatPlaceName(l.region)) + '</span><span class="city-rank-meta">' + escapeHTML(formatPlaceName(l.country)) + ' · ' + s.visits + ' 次造訪 · 累計 ' + s.totalDays + ' 天</span></span><span class="city-rank-chevron">›</span></button>';
@@ -81,6 +80,11 @@
     }
 
     installRankingUI();
+    document.getElementById('ranking-toggle')?.addEventListener('click', () => {
+        expanded = !expanded;
+        renderCityRanking();
+        document.getElementById('city-ranking-list').scrollIntoView({ block: 'start' });
+    });
     document.getElementById('city-ranking-list')?.addEventListener('click', e => {
         const card = e.target.closest('[data-city-rank-log-id]');
         if (card && typeof openLogDetail === 'function') openLogDetail(Number(card.dataset.cityRankLogId));
@@ -97,7 +101,7 @@
 
     // Remove ranking badge from timeline rows; ranking now lives in Insights.
     buildLogItemHTML = function(loc, days) {
-        return '<div class="log-item-main"><div class="log-item-info"><div class="log-item-place">' + getFlag(loc.country) + ' ' + escapeHTML(formatPlaceName(loc.region)) + '</div><div class="log-item-meta">' + escapeHTML(formatPlaceName(loc.country)) + ' · ' + days + ' 天</div><div class="log-date">' + UI_TEXT.popup.date + ' ' + escapeHTML(buildDateRangeLabel(loc)) + '</div></div><div class="log-item-side"><span class="log-chevron">›</span></div></div><div class="action-group"><button class="action-btn edit-btn" data-action="edit" data-id="' + loc.id + '">' + UI_TEXT.log.edit + '</button><button class="action-btn delete-btn" data-action="delete" data-id="' + loc.id + '">' + UI_TEXT.log.delete + '</button></div>';
+        return '<div class="log-item-main" role="button" tabindex="0" aria-label="查看旅程詳情 ' + escapeHTML(formatPlaceName(loc.region)) + '"><div class="log-item-info"><div class="log-item-place">' + getFlag(loc.country) + ' ' + escapeHTML(formatPlaceName(loc.region)) + '</div><div class="log-item-meta">' + escapeHTML(formatPlaceName(loc.country)) + ' · ' + days + ' 天</div><div class="log-date">' + UI_TEXT.popup.date + ' ' + escapeHTML(buildDateRangeLabel(loc)) + '</div></div><div class="log-item-side"><span class="log-chevron">›</span></div></div><div class="action-group"><button class="action-btn edit-btn" data-action="edit" data-id="' + loc.id + '">' + UI_TEXT.log.edit + '</button><button class="action-btn delete-btn" data-action="delete" data-id="' + loc.id + '">' + UI_TEXT.log.delete + '</button></div>';
     };
 
     // ---------- Date validation fix ----------
