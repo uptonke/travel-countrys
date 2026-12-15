@@ -12,7 +12,7 @@ async function setup({ webgl = true, scriptError = false } = {}) {
     const raster = {};
     const layers = new Set([raster]);
     const timers = new Set();
-    const label = { textContent: 'CartoDB Dark' };
+    const label = { textContent: 'Natural Earth · 地形' };
     const buttons = [];
     const candidates = [];
     let saved;
@@ -55,7 +55,7 @@ async function setup({ webgl = true, scriptError = false } = {}) {
         })
     };
     const done = vm.runInNewContext(source, {
-        document, mapMain, L, cartoBasemap: raster, window: scriptError ? {} : { maplibregl: {} },
+        document, mapMain, L, rasterBasemap: raster, window: scriptError ? {} : { maplibregl: {} },
         localStorage: { getItem: () => null, setItem: (_, value) => { saved = value; } },
         setTimeout(fn) { timers.add(fn); return fn; }, clearTimeout: fn => timers.delete(fn)
     });
@@ -64,14 +64,14 @@ async function setup({ webgl = true, scriptError = false } = {}) {
 }
 
 for (const failure of ['WebGL', 'script', 'style', 'timeout']) {
-    test('CartoDB survives ' + failure + ' failure without a stale bridge', async () => {
+    test('Raster survives ' + failure + ' failure without a stale bridge', async () => {
         const app = await setup({ webgl: failure !== 'WebGL', scriptError: failure === 'script' });
         const [layer] = app.candidates;
         if (failure === 'style') layer.gl.emit('error', Error('style unavailable'));
         if (failure === 'timeout') app.timers.forEach(fn => fn());
         await app.done;
         assert.deepEqual([...app.layers], [app.raster]);
-        assert.equal(app.label.textContent, 'CartoDB Dark');
+        assert.equal(app.label.textContent, 'Natural Earth · 地形');
         assert.equal(app.buttons.length, 0);
         assert.equal(app.timers.size, 0);
         if (failure === 'WebGL') assert.ok(layer.getContainer().removed);
@@ -86,7 +86,7 @@ test('only a rendered candidate replaces raster or commits a style', async () =>
     await flush();
     assert.ok(app.layers.has(app.raster));
     assert.equal(dark.getContainer().style.visibility, 'hidden');
-    assert.equal(app.label.textContent, 'CartoDB Dark');
+    assert.equal(app.label.textContent, 'Natural Earth · 地形');
     dark.gl.emit('load');
     await app.done;
     assert.deepEqual([...app.layers], [dark]);

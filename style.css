@@ -2582,6 +2582,11 @@ body {
     background: linear-gradient(180deg, rgba(255,255,255,0.12), rgba(255,255,255,0.06));
 }
 
+/* Keep relief subdued beneath the country, point and heat overlays. */
+.natural-earth .leaflet-tile {
+    filter: grayscale(1) invert(1) contrast(.85);
+}
+
 .leaflet-container {
     font-family: 'Inter', 'Noto Sans TC', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
     background: #0f1115;

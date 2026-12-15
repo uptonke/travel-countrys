@@ -17,12 +17,12 @@
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script defer src="travel-data.js"></script>
-    <script defer src="app-core-travel-db.js?v=4"></script>
+    <script defer src="app-core-travel-db.js?v=5"></script>
     <script defer src="app-overrides-v2.js?v=3"></script>
-    <script defer src="basemap-v2.js?v=4"></script>
+    <script defer src="basemap-v2.js?v=5"></script>
     <script defer src="timeline-v3.js?v=3"></script>
 
-    <link rel="stylesheet" href="style.css?v=3">
+    <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
     <div id="login-overlay" style="display: none;">
@@ -91,7 +91,7 @@
                     <button type="button" id="stop-playback" hidden>停止全期軌跡</button>
                     <div id="map-legend" aria-live="polite">
                         <div id="legend-country">停留天數 <span>1–5 天</span><span>6–14 天</span><span>15 天以上</span><small>天數越多，填色越不透明。未造訪的國家無綠色填色。</small></div>
-                        <small id="basemap-label">OpenStreetMap · CartoDB Dark</small>
+                        <small id="basemap-label">底圖載入中</small>
                         <div id="legend-region" hidden>藍色區域代表地點範圍，圓點代表座標。點選可查看旅程。</div>
                         <div id="legend-heat" hidden>低 <span class="heat-scale"></span> 高　熱區依停留天數 ÷ 排名加權，鄰近地點會疊加。</div>
                     </div>
