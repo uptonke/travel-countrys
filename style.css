@@ -4149,3 +4149,589 @@ body :focus-visible { outline: 3px solid #77c8ff; outline-offset: 2px; }
 .city-rank-meta{color:var(--text-sub);font-size:11px}
 .city-rank-chevron{color:var(--text-sub);font-size:22px}
 .city-ranking-empty{padding:18px;color:var(--text-sub);text-align:center;border:1px dashed rgba(255,255,255,.08);border-radius:14px}
+
+/* Atlas UI polish */
+:root {
+    color-scheme: dark;
+    --bg: #0b1018;
+    --bg-mid: #0b1018;
+    --bg-elevated: #121822;
+    --panel: rgba(22, 29, 40, 0.96);
+    --panel-solid: #161d28;
+    --panel-solid-v4: #161d28;
+    --panel-soft-v4: #161d28;
+    --text-main: #f5f7fb;
+    --text-sub: #a3adbf;
+    --text-dim: #929eb2;
+    --cyan: #77c8ff;
+    --blue: #77c8ff;
+    --blue-v4: #77c8ff;
+    --green: #8fe3c0;
+    --mint-v4: #8fe3c0;
+    --gold: #ffd37a;
+    --amber: #ffd37a;
+    --amber-v4: #ffd37a;
+    --border: rgba(255, 255, 255, 0.10);
+    --hairline-v4: rgba(255, 255, 255, 0.10);
+}
+
+body {
+    background: var(--bg);
+}
+
+.topbar,
+.map-container,
+.log-year-card,
+.secondary-panel,
+.stat-hero-card,
+.metric-row,
+.chart-container,
+.utility-card,
+.utility-card--feature,
+.country-hero-card,
+.detail-hero,
+.detail-hero--country,
+.detail-section,
+.log-summary-shell,
+.hero-badge,
+.app-sheet,
+.app-modal-card {
+    background: var(--panel-solid-v4);
+    border-color: var(--hairline-v4);
+    box-shadow: none;
+}
+
+.topbar {
+    border: 1px solid var(--hairline-v4);
+}
+
+.hero-badge {
+    border: 1px solid var(--hairline-v4);
+}
+
+.topbar-btn--primary,
+.app-modal-btn--primary,
+.btn-submit,
+#login-btn {
+    background: var(--blue-v4);
+    color: #0b1018;
+    border-color: transparent;
+    box-shadow: none;
+}
+
+.topbar-btn--primary:hover,
+.app-modal-btn--primary:hover,
+.btn-submit:hover,
+#login-btn:hover {
+    background: #92d4ff;
+    color: #0b1018;
+}
+
+.btn-submit.is-editing {
+    background: var(--amber-v4);
+    color: #0b1018;
+}
+
+.btn-submit.is-editing:hover {
+    background: #ffdf9c;
+}
+
+.btn-timeline {
+    background: rgba(255, 211, 122, 0.12);
+    color: var(--amber-v4);
+    border: 1px solid rgba(255, 211, 122, 0.28);
+}
+
+.btn-timeline:hover {
+    background: rgba(255, 211, 122, 0.20);
+}
+
+.btn-ai {
+    background: rgba(119, 200, 255, 0.12);
+    color: var(--blue-v4);
+    border: 1px solid rgba(119, 200, 255, 0.28);
+}
+
+.btn-ai:hover {
+    background: rgba(119, 200, 255, 0.20);
+}
+
+.utility-pill-row .btn-data {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.12);
+}
+
+.utility-pill-row .btn-data--danger {
+    color: #ff9c9c;
+    border-color: rgba(255, 125, 125, 0.28);
+    background: rgba(255, 125, 125, 0.08);
+}
+
+.atlas-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+}
+
+.map-shell {
+    margin-bottom: 0;
+}
+
+.map-container {
+    border-radius: 20px;
+}
+
+.map-statusbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 10px;
+    min-height: 52px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--hairline-v4);
+    border-radius: 0;
+}
+
+#map-scope {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-sub);
+    white-space: nowrap;
+    margin: 0;
+}
+
+.mode-pills {
+    margin-left: auto;
+    display: inline-grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px;
+    padding: 3px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    flex-shrink: 0;
+}
+
+.mode-pill {
+    min-height: 44px;
+    min-width: 56px;
+    padding: 0 12px;
+    font-size: 13px;
+    color: var(--text-sub);
+}
+
+.mode-pill.active {
+    background: var(--text-main);
+    color: #0b1018;
+    box-shadow: none;
+}
+
+#records-status:not(:empty),
+#boundary-status:not(:empty) {
+    padding: 8px 14px;
+    background: rgba(255, 211, 122, 0.08);
+    border-bottom: 1px solid rgba(255, 211, 122, 0.20);
+    color: var(--amber-v4);
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+#map-main {
+    height: clamp(320px, calc(100svh - 430px), 660px);
+    background: #0d131d;
+}
+
+#map-legend {
+    padding: 10px 14px;
+    border-top: 1px solid var(--hairline-v4);
+    background: #121822;
+    font-size: 12px;
+    line-height: 1.5;
+    gap: 4px 14px;
+}
+
+#map-legend small {
+    font-size: 12px;
+    color: var(--text-sub);
+}
+
+.flag-img {
+    width: 18px;
+    height: 13px;
+    object-fit: cover;
+    vertical-align: -2px;
+    border-radius: 2px;
+    margin-right: 4px;
+}
+
+.flag-fallback {
+    display: inline-block;
+    margin-right: 4px;
+}
+
+/* Readable micro-copy >= 12px */
+.header-eyebrow,
+.section-eyebrow,
+.sheet-kicker,
+.country-hero-kicker,
+.utility-kicker,
+.city-rank-meta,
+.detail-section-note,
+.detail-stat-label,
+.detail-meta-label,
+#map-mode-label,
+.tabbar-btn,
+.tabbar-btn span {
+    font-size: 12px;
+}
+
+.header-eyebrow,
+.section-eyebrow,
+.sheet-kicker,
+.utility-kicker {
+    letter-spacing: 0.06em;
+    color: var(--text-dim);
+}
+
+.tabbar-btn {
+    min-height: 52px;
+    color: var(--text-sub);
+}
+
+.tabbar-btn.is-active {
+    background: var(--text-main);
+    color: #0b1018;
+}
+
+/* Compact continent filter grid across all viewport widths */
+.filter-shortcuts-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px;
+}
+
+.filter-shortcuts-grid--two {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+
+.filter-segment {
+    min-height: 44px;
+    padding: 0 8px;
+    border-radius: 12px;
+    font-size: 14px;
+    white-space: nowrap;
+}
+
+.filter-card-group {
+    background: #121822;
+    border: 1px solid var(--hairline-v4);
+    border-radius: 16px;
+}
+
+#filters-sheet .settings-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding: 12px 0;
+}
+
+#filters-sheet .settings-row-copy {
+    min-width: 0;
+}
+
+#filters-sheet .filter-input,
+#filters-sheet .filter-select {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    min-height: 44px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: #161d28;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: var(--text-main);
+    font-size: 14px;
+}
+
+#filters-sheet .filter-input::placeholder {
+    color: var(--text-dim);
+}
+
+#filters-sheet .sheet-secondary-btn {
+    width: 100%;
+    min-height: 44px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: var(--text-main);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+/* Timeline row layout: clean horizontal on tablet/desktop, compact 2-row on phone */
+.log-year-card {
+    padding: 4px 16px;
+    border-radius: 16px;
+}
+
+.log-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 0;
+}
+
+.log-item + .log-item {
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.log-item-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.log-chevron {
+    font-size: 20px;
+    color: var(--text-dim);
+}
+
+.log-item .action-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.log-item .action-btn {
+    min-height: 44px;
+    min-width: 60px;
+    padding: 0 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.log-item .edit-btn {
+    color: var(--blue-v4);
+}
+
+.log-item .edit-btn:hover {
+    background: rgba(119, 200, 255, 0.14);
+    border-color: rgba(119, 200, 255, 0.36);
+}
+
+.log-item .delete-btn {
+    color: #ff9c9c;
+}
+
+.log-item .delete-btn:hover {
+    background: rgba(255, 125, 125, 0.14);
+    border-color: rgba(255, 125, 125, 0.36);
+}
+
+/* Full-width ranking toggle matching card grid */
+#ranking-toggle {
+    width: 100%;
+    min-height: 44px;
+    margin-top: 10px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--hairline-v4);
+    color: var(--blue-v4);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+#ranking-toggle:hover {
+    background: rgba(119, 200, 255, 0.10);
+    border-color: rgba(119, 200, 255, 0.30);
+}
+
+/* Flatten nested card borders inside detail drawer */
+.detail-hero {
+    background: #121822;
+    border: 1px solid var(--hairline-v4);
+    border-radius: 16px;
+}
+
+.detail-stat-card {
+    background: rgba(255, 255, 255, 0.04);
+    border: 0;
+    border-radius: 12px;
+}
+
+.detail-section {
+    background: transparent;
+    border: 0;
+    border-top: 1px solid var(--hairline-v4);
+    border-radius: 0;
+    padding: 16px 2px 4px;
+}
+
+.city-breakdown-item,
+.drawer-trip-row {
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 12px;
+}
+
+.drawer-action-btn--primary {
+    background: var(--blue-v4);
+    color: #0b1018;
+    border-color: transparent;
+}
+
+.drawer-action-btn--danger {
+    color: #ff9c9c;
+    border-color: rgba(255, 125, 125, 0.28);
+}
+
+/* Country summary hero & rail */
+.country-hero-stat {
+    background: rgba(255, 255, 255, 0.04);
+    border: 0;
+    border-radius: 12px;
+}
+
+.summary-card {
+    background: #121822;
+    border: 1px solid var(--hairline-v4);
+    border-radius: 14px;
+}
+
+/* Responsive map budget so legend never collides with fixed bottom tabbar */
+@media (max-width: 960px) {
+    .map-mode-label {
+        display: none;
+    }
+
+    #map-scope {
+        margin-inline: 0;
+        margin-right: auto;
+    }
+
+    .map-statusbar {
+        flex-wrap: nowrap;
+        padding: 8px 10px;
+        gap: 8px;
+    }
+
+    .map-statusbar .mode-pills {
+        width: auto;
+        margin-left: auto !important;
+    }
+
+    #map-main {
+        height: clamp(320px, calc(100svh - 445px), 560px);
+    }
+}
+
+@media (max-width: 720px) {
+    .page-wrapper {
+        padding: 10px 10px calc(104px + env(safe-area-inset-bottom));
+    }
+
+    .atlas-main {
+        gap: 14px;
+    }
+
+    .container {
+        gap: 10px;
+    }
+
+    .map-container {
+        border-radius: 16px;
+    }
+
+    .map-statusbar {
+        padding: 6px 10px;
+    }
+
+    .mode-pill {
+        min-width: 48px;
+        padding: 0 10px;
+        font-size: 13px;
+    }
+
+    #map-main {
+        height: clamp(296px, calc(100svh - 455px), 440px);
+    }
+
+    #map-legend {
+        padding: 8px 10px;
+        gap: 4px 10px;
+    }
+
+    #basemap-label {
+        margin-left: 0;
+    }
+
+    .hero-badge {
+        padding: 8px 4px;
+    }
+}
+
+@media (max-width: 640px) {
+    .log-year-card {
+        padding: 4px 12px;
+    }
+
+    .log-item {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 10px;
+        padding: 12px 0;
+    }
+
+    .log-item-main {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        width: 100%;
+    }
+
+    .log-item-side {
+        flex-shrink: 0;
+        align-self: center;
+    }
+
+    .log-item .action-group {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        width: 100%;
+    }
+
+    .log-item .action-btn {
+        width: 100%;
+    }
+
+    .drawer-trip-row,
+    .city-breakdown-top {
+        flex-direction: row;
+        align-items: center;
+    }
+}
+
+@media (max-width: 390px) {
+    .filter-segment {
+        font-size: 13px;
+        padding: 0 4px;
+    }
+}
+
+@media (forced-colors: active) {
+    .mode-pill.active,
+    .tabbar-btn.is-active,
+    .filter-segment.is-active {
+        outline: 2px solid Highlight;
+    }
+}
+

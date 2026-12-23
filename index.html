@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#151821">
+    <meta name="theme-color" content="#0B1018">
     <title>旅遊紀錄</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -17,12 +17,12 @@
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script defer src="travel-data.js"></script>
-    <script defer src="app-core-travel-db.js?v=5"></script>
-    <script defer src="app-overrides-v2.js?v=3"></script>
+    <script defer src="app-core-travel-db.js?v=6"></script>
+    <script defer src="app-overrides-v2.js?v=4"></script>
     <script defer src="basemap-v2.js?v=5"></script>
     <script defer src="timeline-v3.js?v=3"></script>
 
-    <link rel="stylesheet" href="style.css?v=4">
+    <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
     <div id="login-overlay" style="display: none;">
@@ -52,7 +52,7 @@
             <header class="app-header" id="section-map">
                 <div class="topbar glass-bar">
                     <div class="topbar-leading">
-                        <div class="app-icon">🌍</div>
+                        <div class="app-icon" aria-hidden="true">🌍</div>
                         <div>
                             <p class="header-eyebrow">Travel Atlas</p>
                             <h1>旅遊紀錄</h1>
@@ -74,15 +74,16 @@
                 </div>
             </header>
 
+            <main class="atlas-main">
             <section class="map-shell">
                 <div class="map-container">
                     <div class="map-statusbar">
                         <span id="map-mode-label" class="map-mode-label">國家檢視</span>
                         <span id="map-scope"></span>
                         <div class="mode-pills" role="group" aria-label="地圖模式">
-                            <button id="btn-mode-country" class="mode-pill active">國家</button>
-                            <button id="btn-mode-region" class="mode-pill">據點</button>
-                            <button id="btn-mode-heat" class="mode-pill">熱區</button>
+                            <button type="button" id="btn-mode-country" class="mode-pill active">國家</button>
+                            <button type="button" id="btn-mode-region" class="mode-pill">據點</button>
+                            <button type="button" id="btn-mode-heat" class="mode-pill">熱區</button>
                         </div>
                     </div>
                     <div id="records-status" role="status">讀取旅程中…</div>
@@ -104,7 +105,7 @@
                     <div class="sheet-header">
                         <div>
                             <p class="sheet-kicker">Compose</p>
-                            <div class="panel-title" id="compose-sheet-title"><span class="panel-title-icon">✈️</span> 新增旅程</div>
+                            <div class="panel-title" id="compose-sheet-title"><span class="panel-title-icon" aria-hidden="true">✈️</span> 新增旅程</div>
                         </div>
                         <button type="button" class="sheet-close-btn" data-close-sheet="compose">關閉</button>
                     </div>
@@ -158,7 +159,7 @@
                         </div>
                         <div class="log-header-actions">
                             <button type="button" class="inline-action-btn" data-open-sheet="filters">篩選與排序</button>
-                            <button type="button" class="inline-action-btn inline-action-btn--primary" data-open-sheet="compose">新增</button>
+                            <button type="button" class="inline-action-btn" data-open-sheet="compose">新增</button>
                         </div>
                     </div>
 
@@ -169,7 +170,7 @@
                         <div class="sheet-header">
                             <div>
                                 <p class="sheet-kicker">Filter</p>
-                                <div class="panel-title"><span class="panel-title-icon">⚙️</span> 篩選與排序</div>
+                                <div class="panel-title"><span class="panel-title-icon" aria-hidden="true">⚙️</span> 篩選與排序</div>
                             </div>
                             <button type="button" class="sheet-close-btn" data-close-sheet="filters">完成</button>
                         </div>
@@ -340,8 +341,8 @@
                             </div>
                         </div>
                         <div class="utility-pill-row utility-pill-row--feature">
-                            <button id="btn-timeline" class="btn-timeline">▶ 軌跡推演</button>
-                            <button id="btn-ai" class="btn-ai">✦ AI 旅行建議</button>
+                            <button type="button" id="btn-timeline" class="btn-timeline">▶ 軌跡推演</button>
+                            <button type="button" id="btn-ai" class="btn-ai">✦ AI 旅行建議</button>
                         </div>
                         <p class="utility-footnote">軌跡使用全部旅程，不受篩選影響。</p>
                     </article>
@@ -354,24 +355,25 @@
                             </div>
                         </div>
                         <div class="utility-pill-row utility-pill-row--wrap">
-                            <button id="btn-export-json" class="btn-data">備份 JSON</button>
-                            <button id="btn-export-csv" class="btn-data">匯出 CSV</button>
-                            <button id="btn-import-open" class="btn-data">匯入 JSON</button>
-                            <button id="btn-logout" class="btn-data btn-data--danger">登出</button>
+                            <button type="button" id="btn-export-json" class="btn-data">備份 JSON</button>
+                            <button type="button" id="btn-export-csv" class="btn-data">匯出 CSV</button>
+                            <button type="button" id="btn-import-open" class="btn-data">匯入 JSON</button>
+                            <button type="button" id="btn-logout" class="btn-data btn-data--danger">登出</button>
                             <input type="file" id="import-file" style="display:none;" accept=".json">
                         </div>
                         <p class="utility-footnote">匯入前建議先備份目前的紀錄。</p>
                     </article>
                 </div>
             </section>
+            </main>
         </div>
     </div>
 
     <nav inert class="bottom-tabbar" aria-label="主要導覽">
-        <button type="button" class="tabbar-btn is-active" data-target="section-map"><span>🗺️</span><span>地圖</span></button>
-        <button type="button" class="tabbar-btn" data-target="section-log"><span>🧾</span><span>紀錄</span></button>
-        <button type="button" class="tabbar-btn" data-target="section-insights"><span>📈</span><span>洞察</span></button>
-        <button type="button" class="tabbar-btn" data-target="section-settings"><span>⚙️</span><span>工具</span></button>
+        <button type="button" class="tabbar-btn is-active" data-target="section-map"><span aria-hidden="true">🗺️</span><span>地圖</span></button>
+        <button type="button" class="tabbar-btn" data-target="section-log"><span aria-hidden="true">🧾</span><span>紀錄</span></button>
+        <button type="button" class="tabbar-btn" data-target="section-insights"><span aria-hidden="true">📈</span><span>洞察</span></button>
+        <button type="button" class="tabbar-btn" data-target="section-settings"><span aria-hidden="true">⚙️</span><span>工具</span></button>
     </nav>
 
     <aside id="detail-drawer" role="dialog" aria-label="旅程詳情" aria-modal="true" class="detail-drawer app-sheet" aria-hidden="true">
@@ -379,7 +381,7 @@
         <div class="sheet-header">
             <div>
                 <p id="detail-drawer-kicker" class="sheet-kicker">Detail</p>
-                <div id="detail-drawer-title" class="panel-title"><span class="panel-title-icon">🧭</span> 詳情</div>
+                <div id="detail-drawer-title" class="panel-title"><span class="panel-title-icon" aria-hidden="true">🧭</span> 詳情</div>
             </div>
             <button type="button" class="sheet-close-btn" data-close-sheet="detail">完成</button>
         </div>

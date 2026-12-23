@@ -11,7 +11,7 @@
         const filterBtn = document.querySelector('#section-log [data-open-sheet="filters"]');
         if (filterBtn) filterBtn.textContent = '篩選';
         const filterTitle = document.querySelector('#filters-sheet .panel-title');
-        if (filterTitle) filterTitle.innerHTML = '<span class="panel-title-icon">⚙️</span> 篩選';
+        if (filterTitle) filterTitle.innerHTML = '<span class="panel-title-icon" aria-hidden="true">⚙️</span> 篩選';
 
         const insights = document.getElementById('section-insights');
         if (insights && !document.getElementById('city-ranking-list')) {
@@ -75,7 +75,7 @@
         root.innerHTML = (expanded ? cities : cities.slice(0, 10)).map(s => {
             const l = s.latest;
             const rank = Number.isFinite(s.rank) ? '#' + s.rank : '—';
-            return '<button type="button" class="city-rank-card" data-city-rank-log-id="' + l.id + '"><span class="city-rank-number">' + rank + '</span><span class="city-rank-main"><span class="city-rank-place">' + getFlag(l.country) + ' ' + escapeHTML(formatPlaceName(l.region)) + '</span><span class="city-rank-meta">' + escapeHTML(formatPlaceName(l.country)) + ' · ' + s.visits + ' 次造訪 · 累計 ' + s.totalDays + ' 天</span></span><span class="city-rank-chevron">›</span></button>';
+            return '<button type="button" class="city-rank-card" data-city-rank-log-id="' + l.id + '"><span class="city-rank-number">' + rank + '</span><span class="city-rank-main"><span class="city-rank-place">' + getFlag(l.country) + ' ' + escapeHTML(formatPlaceName(l.region)) + '</span><span class="city-rank-meta">' + escapeHTML(formatPlaceName(l.country)) + ' · ' + s.visits + ' 次造訪 · 累計 ' + s.totalDays + ' 天</span></span><span class="city-rank-chevron" aria-hidden="true">›</span></button>';
         }).join('');
     }
 
@@ -101,7 +101,8 @@
 
     // Remove ranking badge from timeline rows; ranking now lives in Insights.
     buildLogItemHTML = function(loc, days) {
-        return '<div class="log-item-main" role="button" tabindex="0" aria-label="查看旅程詳情 ' + escapeHTML(formatPlaceName(loc.region)) + '"><div class="log-item-info"><div class="log-item-place">' + getFlag(loc.country) + ' ' + escapeHTML(formatPlaceName(loc.region)) + '</div><div class="log-item-meta">' + escapeHTML(formatPlaceName(loc.country)) + ' · ' + days + ' 天</div><div class="log-date">' + UI_TEXT.popup.date + ' ' + escapeHTML(buildDateRangeLabel(loc)) + '</div></div><div class="log-item-side"><span class="log-chevron">›</span></div></div><div class="action-group"><button class="action-btn edit-btn" data-action="edit" data-id="' + loc.id + '">' + UI_TEXT.log.edit + '</button><button class="action-btn delete-btn" data-action="delete" data-id="' + loc.id + '">' + UI_TEXT.log.delete + '</button></div>';
+        const place = escapeHTML(formatPlaceName(loc.region));
+        return '<div class="log-item-main" role="button" tabindex="0" aria-label="查看旅程詳情 ' + place + '"><div class="log-item-info"><div class="log-item-place">' + getFlag(loc.country) + ' ' + place + '</div><div class="log-item-meta">' + escapeHTML(formatPlaceName(loc.country)) + ' · ' + days + ' 天</div><div class="log-date">' + UI_TEXT.popup.date + ' ' + escapeHTML(buildDateRangeLabel(loc)) + '</div></div><div class="log-item-side"><span class="log-chevron" aria-hidden="true">›</span></div></div><div class="action-group"><button type="button" class="action-btn edit-btn" data-action="edit" data-id="' + loc.id + '" aria-label="編輯 ' + place + '">' + UI_TEXT.log.edit + '</button><button type="button" class="action-btn delete-btn" data-action="delete" data-id="' + loc.id + '" aria-label="刪除 ' + place + '">' + UI_TEXT.log.delete + '</button></div>';
     };
 
     // ---------- Date validation fix ----------
