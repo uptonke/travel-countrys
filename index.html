@@ -2,7 +2,7 @@
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#0B1018">
     <title>旅遊紀錄</title>
 
@@ -17,12 +17,12 @@
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script defer src="travel-data.js"></script>
-    <script defer src="app-core-travel-db.js?v=6"></script>
+    <script defer src="app-core-travel-db.js?v=7"></script>
     <script defer src="app-overrides-v2.js?v=4"></script>
     <script defer src="basemap-v2.js?v=5"></script>
-    <script defer src="timeline-v3.js?v=3"></script>
+    <script defer src="timeline-v3.js?v=4"></script>
 
-    <link rel="stylesheet" href="style.css?v=5">
+    <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
     <div id="login-overlay" style="display: none;">
@@ -67,9 +67,9 @@
 
                 <div class="hero-strip">
                     <div class="hero-stats">
-                        <div class="hero-badge"><span>國家</span><strong id="hero-stat-countries">0</strong></div>
-                        <div class="hero-badge"><span>據點</span><strong id="hero-stat-regions">0</strong></div>
-                        <div class="hero-badge"><span>累計天數</span><strong id="hero-stat-days">0</strong></div>
+                        <div class="hero-badge"><span>國家</span><strong id="hero-stat-countries">—</strong></div>
+                        <div class="hero-badge"><span>據點</span><strong id="hero-stat-regions">—</strong></div>
+                        <div class="hero-badge"><span>累計天數</span><strong id="hero-stat-days">—</strong></div>
                     </div>
                 </div>
             </header>
@@ -280,21 +280,21 @@
                                     <div class="metric-label">解鎖國家</div>
                                     <div class="metric-note">以國家數看廣度</div>
                                 </div>
-                                <div class="metric-value" id="count-country">0</div>
+                                <div class="metric-value" id="count-country">—</div>
                             </article>
                             <article class="metric-row" role="listitem">
                                 <div>
                                     <div class="metric-label">解鎖據點總數</div>
                                     <div class="metric-note">以城市 / 地點看密度</div>
                                 </div>
-                                <div class="metric-value" id="count-region">0</div>
+                                <div class="metric-value" id="count-region">—</div>
                             </article>
                             <article class="metric-row metric-row--stacked" role="listitem">
                                 <div>
                                     <div class="metric-label">停留天數集中度 HHI</div>
-                                    <div class="metric-note" id="exposure-country">評估中...</div>
+                                    <div class="metric-note" id="exposure-country">讀取中…</div>
                                 </div>
-                                <div class="metric-value gold" id="exposure-continent">0.00</div>
+                                <div class="metric-value gold" id="exposure-continent">—</div>
                             </article>
                         </div>
                     </div>
