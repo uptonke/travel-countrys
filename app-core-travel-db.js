@@ -216,9 +216,9 @@ function buildLogItemHTML(loc, days) {
 }
 const UI_TEXT = {
     popup: {
-        vibeRank: '🏆 Vibe 排名',
-        stayDays: '⏱️ 停留',
-        date: '📅'
+        vibeRank: 'Vibe 排名',
+        stayDays: '停留',
+        date: '日期'
     },
     log: {
         noRecord: '未紀錄',
@@ -231,14 +231,14 @@ const UI_TEXT = {
         cityCountSuffix: '座城市'
     },
     buttons: {
-        submitCreate: '🚀 空降新領地',
-        submitEdit: '💾 儲存變更',
-        submitLoading: '🛰️ 衛星掃描中...',
-        importIdle: '📂 匯入舊版 JSON',
-        importLoading: '☁️ 上傳中...',
+        submitCreate: '新增旅程',
+        submitEdit: '儲存變更',
+        submitLoading: '搜尋地點中…',
+        importIdle: '匯入 JSON',
+        importLoading: '匯入中…',
         timelineIdle: '▶ 軌跡推演',
-        timelineLoading: '推演中... ⏳',
-        aiLoading: '🧠 神經網絡演算中...'
+        timelineLoading: '推演中…',
+        aiLoading: '分析偏好中…'
     },
     modal: {
         aiTitle: 'AI 旅行建議',
@@ -252,7 +252,7 @@ const UI_TEXT = {
         geoNotFound: '找不到地理資料，請確認拼寫是否正確。',
         noExportData: '尚未有任何旅遊紀錄可匯出。',
         noTimelineData: '沒有包含日期的旅遊紀錄可推演。',
-        timelineDone: '戰略推演完畢。',
+        timelineDone: '軌跡推演已完成。',
         aiNoData: '請先輸入旅遊紀錄，AI 才能進行偏好分析。',
         aiUnavailable: '無法連線到 AI 服務，伺服器可能正在喚醒中，稍後再試。',
         importFormatError: 'JSON 格式有誤，必須是陣列格式。',
@@ -260,10 +260,10 @@ const UI_TEXT = {
         deleteDone: '已刪除這筆旅遊紀錄。'
     },
     ai: {
-        header: '🤖 [AI 旅行建議]',
-        analysis: '🔍 偏好解析：',
-        target: '🎯 建議空降座標：',
-        reason: '📝 戰略理由：'
+        header: 'AI 旅行建議',
+        analysis: '偏好解析：',
+        target: '建議地點：',
+        reason: '推薦理由：'
     }
 };
 function formatDisplayDate(dateStr) {
@@ -364,7 +364,6 @@ function buildLogDetailHTML(loc) {
         <section class="detail-hero">
             <div class="detail-hero-topline">
                 <div>
-                    <div class="detail-hero-kicker">Travel Record</div>
                     <div class="detail-hero-title">${getFlag(loc.country)} ${escapeHTML(formatPlaceName(loc.region))}</div>
                     <div class="detail-hero-subtitle">${escapeHTML(formatPlaceName(loc.country))} · ${escapeHTML(buildDateRangeLabel(loc))}</div>
                 </div>
@@ -373,7 +372,7 @@ function buildLogDetailHTML(loc) {
             <div class="detail-chip-row">
                 <span class="detail-chip">停留 ${days} 天</span>
                 <span class="detail-chip">${continent}</span>
-                <span class="detail-chip">${hasBoundary ? '有邊界資料' : '點位模式'}</span>
+                <span class="detail-chip">${hasBoundary ? '區域邊界' : '座標點位'}</span>
             </div>
             <div class="detail-actions">
                 <button type="button" class="drawer-action-btn drawer-action-btn--primary" data-detail-action="focus-log" data-id="${loc.id}">在地圖查看</button>
@@ -385,13 +384,12 @@ function buildLogDetailHTML(loc) {
         <section class="detail-section">
             <div class="detail-section-head">
                 <div class="detail-section-title">旅程資訊</div>
-                <div class="detail-section-note">Maps 式快速摘要</div>
             </div>
             <div class="detail-meta-list">
                 <div class="detail-meta-row"><span class="detail-meta-label">日期</span><span class="detail-meta-value">${escapeHTML(buildDateRangeLabel(loc))}</span></div>
                 <div class="detail-meta-row"><span class="detail-meta-label">國家 / 城市</span><span class="detail-meta-value">${escapeHTML(formatPlaceName(loc.country))} · ${escapeHTML(formatPlaceName(loc.region))}</span></div>
                 <div class="detail-meta-row"><span class="detail-meta-label">座標</span><span class="detail-meta-value">${loc.lat?.toFixed(4) ?? '—'}, ${loc.lng?.toFixed(4) ?? '—'}</span></div>
-                <div class="detail-meta-row"><span class="detail-meta-label">資料型態</span><span class="detail-meta-value">${hasBoundary ? 'Region polygon / MultiPolygon' : 'Marker point only'}</span></div>
+                <div class="detail-meta-row"><span class="detail-meta-label">資料型態</span><span class="detail-meta-value">${hasBoundary ? '行政區域邊界' : '單一座標點位'}</span></div>
             </div>
         </section>
     `;
@@ -441,7 +439,6 @@ function buildCountryDetailHTML(countryName) {
                 <div class="drawer-trip-main">
                     <div class="drawer-trip-place">${escapeHTML(formatPlaceName(loc.region))}</div>
                     <div class="drawer-trip-date">${escapeHTML(buildDateRangeLabel(loc))}</div>
-                    <div class="drawer-trip-meta">停留 ${days} 天 · 排名 #${escapeHTML(loc.ranking || '—')}</div>
                 </div>
                 <div class="drawer-trip-pills">
                     <span class="detail-micro-pill">${days} 天</span>
@@ -469,14 +466,12 @@ function buildCountryDetailHTML(countryName) {
         <section class="detail-hero detail-hero--country">
             <div class="detail-hero-topline">
                 <div>
-                    <div class="detail-hero-kicker">Country Detail</div>
                     <div class="detail-hero-title">${getFlag(countryName)} ${escapeHTML(formatPlaceName(countryName))}</div>
                     <div class="detail-hero-subtitle">${countryLocs.length} 筆旅程 · ${uniqueCities.size} 座城市 · 活動年份 ${escapeHTML(yearsLabel)}</div>
                 </div>
-                <div class="detail-rank-badge">平均 #${avgRank}</div>
             </div>
             <div class="detail-stat-grid">
-                <div class="detail-stat-card"><span class="detail-stat-label">停留總天數</span><span class="detail-stat-value">${totalDays}</span></div>
+                <div class="detail-stat-card"><span class="detail-stat-label">停留天數</span><span class="detail-stat-value">${totalDays}</span></div>
                 <div class="detail-stat-card"><span class="detail-stat-label">造訪次數</span><span class="detail-stat-value">${countryLocs.length}</span></div>
                 <div class="detail-stat-card"><span class="detail-stat-label">城市數</span><span class="detail-stat-value">${uniqueCities.size}</span></div>
                 <div class="detail-stat-card"><span class="detail-stat-label">平均排名</span><span class="detail-stat-value">#${avgRank}</span></div>
@@ -490,7 +485,7 @@ function buildCountryDetailHTML(countryName) {
         <section class="detail-section">
             <div class="detail-section-head">
                 <div class="detail-section-title">城市分布</div>
-                <div class="detail-section-note">Health 式關鍵 breakdown</div>
+                <div class="detail-section-note">依停留天數排序</div>
             </div>
             <div class="city-breakdown-list">${cityRows || '<div class="drawer-empty-state">沒有城市資料。</div>'}</div>
         </section>
@@ -498,7 +493,7 @@ function buildCountryDetailHTML(countryName) {
         <section class="detail-section">
             <div class="detail-section-head">
                 <div class="detail-section-title">旅程列表</div>
-                <div class="detail-section-note">點擊可切到單筆旅程 drawer</div>
+                <div class="detail-section-note">點擊查看單筆詳情</div>
             </div>
             <div class="detail-trip-list">${tripRows}</div>
         </section>
@@ -513,7 +508,9 @@ function getContinent(cName) {
 function getFlag(c) {
     const name = textValue(c).toLowerCase();
     const code = Object.hasOwn(flagCodeMap, name) ? flagCodeMap[name] : null;
-    return code ? `<img src="https://flagcdn.com/w20/${code}.png" style="width:17px;vertical-align:middle;border-radius:2px;margin-right:3px;box-shadow:0 0 3px rgba(0,0,0,0.5);">` : "📍";
+    if (!code) return '<span class="flag-fallback" aria-hidden="true">📍</span>';
+    const emoji = getFlagText(c);
+    return `<img class="flag-img" src="https://flagcdn.com/w20/${code}.png" alt="" loading="lazy" decoding="async" data-flag-fallback="${escapeHTML(emoji)}">`;
 }
 function getFlagText(c) {
     const name = textValue(c).toLowerCase();
@@ -902,14 +899,12 @@ function syncSubmitButtonUI() {
     if (!submitBtn || !cancelBtn) return;
 
     if (editingId !== null) {
-        setButtonIdle(submitBtn, UI_TEXT.buttons.submitEdit, {
-            background: 'linear-gradient(135deg,#f5c842,#d97706)'
-        });
+        submitBtn.classList.add('is-editing');
+        setButtonIdle(submitBtn, UI_TEXT.buttons.submitEdit, { background: '' });
         cancelBtn.style.display = 'block';
     } else {
-        setButtonIdle(submitBtn, UI_TEXT.buttons.submitCreate, {
-            background: ''
-        });
+        submitBtn.classList.remove('is-editing');
+        setButtonIdle(submitBtn, UI_TEXT.buttons.submitCreate, { background: '' });
         cancelBtn.style.display = 'none';
     }
 }
@@ -1203,7 +1198,9 @@ function renderUI(filteredLocations = getFilteredLocations()) {
         `;
     }
 
-    sortedCountryKeys.slice(0, 4).forEach(c => {
+    const secondaryCountries = sortedCountryKeys.slice(1, 5);
+    summaryList.hidden = secondaryCountries.length === 0;
+    secondaryCountries.forEach(c => {
         const stat = countriesData[c];
         const cityCnt = Array.from(uniqueCities).filter(city => city.startsWith(`${c}_`)).length;
 
@@ -2175,15 +2172,18 @@ function updateActiveFilterSummary(filteredLocations = getFilteredLocations()) {
     const searchKeyword = (document.getElementById('search-log')?.value || '').trim();
     const filterYear = document.getElementById('filter-year')?.value || 'all';
     const filterContinent = document.getElementById('filter-continent')?.value || 'all';
-    const sortBy = document.getElementById('sort-by')?.value || 'date';
+    const sortSelect = document.getElementById('sort-by');
+    const sortBy = sortSelect?.value || 'date';
 
     const active = searchKeyword || filterYear !== 'all' || filterContinent !== 'all';
     document.getElementById('map-scope').textContent = active ? '已篩選 · ' + filteredLocations.length + ' 筆' : '全部旅程';
     document.getElementById('topbar-open-filters').textContent = active ? '已篩選' : '篩選';
     const chips = [
-        `<span class="filter-chip"><span>顯示</span><strong>${filteredLocations.length}</strong><span>筆</span></span>`,
-        `<span class="filter-chip"><span>排序</span><strong>${sortBy === 'rank' ? 'Vibe 排名' : '旅行日期'}</strong></span>`
+        `<span class="filter-chip"><span>顯示</span><strong>${filteredLocations.length}</strong><span>筆</span></span>`
     ];
+    if (sortSelect) {
+        chips.push(`<span class="filter-chip"><span>排序</span><strong>${sortBy === 'rank' ? 'Vibe 排名' : '旅行日期'}</strong></span>`);
+    }
 
     if (searchKeyword) {
         chips.push(`<span class="filter-chip"><span>搜尋</span><strong>${escapeHTML(searchKeyword)}</strong></span>`);
@@ -2270,6 +2270,17 @@ window.addEventListener('keydown', (e) => {
         closeSheet();
     }
 });
+
+document.addEventListener('error', (event) => {
+    const img = event.target;
+    if (img && img.tagName === 'IMG' && img.dataset?.flagFallback) {
+        const span = document.createElement('span');
+        span.className = 'flag-fallback';
+        span.setAttribute('aria-hidden', 'true');
+        span.textContent = img.dataset.flagFallback;
+        img.replaceWith(span);
+    }
+}, true);
 
 document.addEventListener('DOMContentLoaded', () => {
     applyAccessibilityPreferences();
