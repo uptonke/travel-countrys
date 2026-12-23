@@ -4632,9 +4632,34 @@ body {
     }
 }
 
+/* Safe-area and docked timeline HUD overrides */
+html {
+    scroll-padding-top: max(16px, env(safe-area-inset-top));
+    scroll-padding-bottom: calc(116px + env(safe-area-inset-bottom));
+}
+
+.page-wrapper {
+    padding-bottom: calc(116px + env(safe-area-inset-bottom));
+}
+
+.bottom-tabbar {
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    width: min(680px, calc(100vw - max(24px, env(safe-area-inset-left) + env(safe-area-inset-right))));
+    background: rgba(18, 24, 34, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.map-container #timeline-playback-hud {
+    position: static;
+    transform: none;
+    bottom: auto;
+    left: auto;
+    width: auto;
+}
+
 @media (max-width: 720px) {
     .page-wrapper {
-        padding: 10px 10px calc(104px + env(safe-area-inset-bottom));
+        padding: 10px max(10px, env(safe-area-inset-right)) calc(116px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
     }
 
     .atlas-main {

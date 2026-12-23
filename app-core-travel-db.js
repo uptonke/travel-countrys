@@ -2289,6 +2289,9 @@ document.addEventListener('DOMContentLoaded', () => {
     updateComposeHeader();
     syncFilterShortcutState();
     updateMapModeLabel();
-    updateActiveFilterSummary([]);
+    const chipsRoot = document.getElementById('active-filter-chips');
+    if (chipsRoot) chipsRoot.innerHTML = '<span class="filter-chip"><span>讀取旅程中…</span></span>';
+    const mapScope = document.getElementById('map-scope');
+    if (mapScope) mapScope.textContent = '讀取中…';
     checkAuth();
 }, { once: true });
