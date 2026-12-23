@@ -2113,9 +2113,10 @@ function scrollToSection(targetId) {
     const section = document.getElementById(targetId);
     if (!section) return;
 
-    const topOffset = 12;
-    const top = section.getBoundingClientRect().top + window.scrollY - topOffset;
-    window.scrollTo({ top, behavior: document.body.classList.contains('reduced-motion') ? 'auto' : 'smooth' });
+    section.scrollIntoView({
+        block: 'start',
+        behavior: document.body.classList.contains('reduced-motion') ? 'auto' : 'smooth'
+    });
 }
 
 function setActiveTab(targetId) {
